@@ -51,6 +51,7 @@
 - **Third-party Go runtime dependencies:** excluded by choice (ADR-0001, ADR-0002) to keep static cross-compilation and supply chain minimal.
 - **Containers, IaC, database migrations, frontend CSP:** not applicable — IPoke is a standalone single-binary local OS CLI.
 - **License text changes:** Apache-2.0 (`Copyright 2026 Jetzed`) is fixed per ADR-0005 unless superseded by an explicit decision.
+- **Non-blocking `Test (macos-latest)` check:** intentionally omitted from `protect-main` required checks because GitHub-hosted macOS runner queues intermittently stall and cancel; the job still runs in CI for visibility while `darwin/amd64` + `darwin/arm64` cross-compilation and `darwin_test.go` on Linux/Windows remain required.
 
 ## Standards Review
 

@@ -63,8 +63,10 @@ These settings live on GitHub and cannot be committed to Git. Enable them on
 - [ ] **Branch protection / Ruleset for `main`:**
   - Require pull requests before merging (disallow direct pushes and force-pushes).
   - Require status checks to pass: `Test (ubuntu-latest)`,
-    `Test (windows-latest)`, `Test (macos-latest)`, `Lint, Policy, and Secrets`,
-    `Validate PR Commit Messages`, and cross-compile jobs.
+    `Test (windows-latest)`, `Lint, Policy, and Secrets`,
+    `Validate PR Commit Messages`, and cross-compile jobs. (`Test (macos-latest)`
+    still runs in CI for visibility but is intentionally non-blocking due to
+    GitHub-hosted macOS runner queue delays; see `AGENTS.md`.)
   - Require branches to be up to date before merging.
   - Require signed commits (recommended).
   - Restrict deletions.
