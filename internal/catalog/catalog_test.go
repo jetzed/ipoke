@@ -8,57 +8,27 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jetzed/ipoke/internal/catalog"
 	"github.com/jetzed/ipoke/internal/config"
 )
 
-func TestEmbeddedBaselineValidAndExcludesDNS(t *testing.T) {
+func TestParseTextHandlesCommentsCRLFAndValidatesSyntaxOnly(t *testing.T) {
 	t.Parallel()
 
-	prefixes, err := catalog.EmbeddedBaseline()
-	if err != nil {
-		t.Fatalf("EmbeddedBaseline() error: %v", err)
-	}
-
-	if len(prefixes) < 50 {
-		t.Fatalf("EmbeddedBaseline() returned only %d prefixes", len(prefixes))
-	}
-
-	dns1 := netip.MustParseAddr("8.8.8.8")
-	dns2 := netip.MustParseAddr("8.8.4.4")
-
-	for _, p := range prefixes {
-		if !p.Addr().Is4() {
-			t.Errorf("non-IPv4 prefix in baseline: %s", p)
-		}
-
-		if p.Contains(dns1) || p.Contains(dns2) {
-			t.Errorf("baseline covers Google Public DNS: %s", p)
-		}
-	}
-}
-
-func TestParseTextHandlesCommentsCRLFAndRejectsBadInput(t *testing.T) {
-	t.Parallel()
-
-	prefixes, err := catalog.ParseText("# comment\r\n142.250.0.0/15\r\n\n74.125.0.0/16\n74.125.0.0/16\n")
+	prefixes, err := catalog.ParseText("# comment\r\n142.250.0.0/15\r\n\n74.125.0.0/16\n74.125.0.0/16\n8.8.8.0/24\n")
 	if err != nil {
 		t.Fatalf("ParseText() unexpected error: %v", err)
 	}
 
-	if len(prefixes) != 2 {
-		t.Fatalf("len(prefixes) = %d, want 2", len(prefixes))
+	if len(prefixes) != 3 {
+		t.Fatalf("len(prefixes) = %d, want 3", len(prefixes))
 	}
 
-	if prefixes[0].String() != "74.125.0.0/16" || prefixes[1].String() != "142.250.0.0/15" {
+	if prefixes[0].String() != "8.8.8.0/24" || prefixes[1].String() != "74.125.0.0/16" || prefixes[2].String() != "142.250.0.0/15" {
 		t.Errorf("prefixes = %v, want sorted deduplicated", prefixes)
-	}
-
-	_, err = catalog.ParseText("8.8.8.0/24\n")
-	if !errors.Is(err, catalog.ErrForbiddenPrefix) {
-		t.Errorf("expected ErrForbiddenPrefix for 8.8.8.0/24, got %v", err)
 	}
 
 	_, err = catalog.ParseText("2001:4860:4860::/48\n")
@@ -72,7 +42,7 @@ func TestParseTextHandlesCommentsCRLFAndRejectsBadInput(t *testing.T) {
 	}
 }
 
-func TestLoadEffectiveInMemoryWithoutWritingFiles(t *testing.T) {
+func TestLoadEffectiveAndDownloadTo(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,32 +71,47 @@ func TestLoadEffectiveInMemoryWithoutWritingFiles(t *testing.T) {
 		t.Fatalf("unexpected online result: %+v", res)
 	}
 
-	// Online failure falls back to embedded baseline with a warning.
+	// Online failure without --prefixes-file fails explicitly.
 	cfg.PrefixesURL = srv.URL + "/missing.txt"
-	embRes, err := catalog.LoadEffective(context.Background(), cfg, srv.Client())
-	if err != nil {
-		t.Fatalf("LoadEffective(embedded fallback) error: %v", err)
+	_, err = catalog.LoadEffective(context.Background(), cfg, srv.Client())
+	if !errors.Is(err, catalog.ErrNoPrefixSource) {
+		t.Fatalf("expected ErrNoPrefixSource, got %v", err)
 	}
 
-	if embRes.Source != "embedded" || len(embRes.Prefixes) < 50 || embRes.Warning == "" {
-		t.Errorf("unexpected embedded fallback: source=%q count=%d warning=%q",
-			embRes.Source, len(embRes.Prefixes), embRes.Warning)
-	}
-
-	// Explicit local file override works when --no-fetch is set.
-	localFile := filepath.Join(t.TempDir(), "local.txt")
-	if err := os.WriteFile(localFile, []byte("74.125.0.0/16\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
+	// --no-fetch without --prefixes-file fails explicitly.
 	cfg.NoFetch = true
-	cfg.PrefixesFile = localFile
+	_, err = catalog.LoadEffective(context.Background(), cfg, srv.Client())
+	if !errors.Is(err, catalog.ErrNoPrefixSource) {
+		t.Fatalf("expected ErrNoPrefixSource when no-fetch without file, got %v", err)
+	}
+
+	// DownloadTo writes atomically and LoadEffective reads it offline.
+	outPath := filepath.Join(t.TempDir(), "google-prefixes.txt")
+	downloaded, err := catalog.DownloadTo(context.Background(), srv.Client(), srv.URL+"/google-prefixes.txt", outPath)
+	if err != nil {
+		t.Fatalf("DownloadTo() error: %v", err)
+	}
+
+	if len(downloaded) != 1 {
+		t.Fatalf("len(downloaded) = %d, want 1", len(downloaded))
+	}
+
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read downloaded file: %v", err)
+	}
+
+	if strings.TrimSpace(string(data)) != "142.250.0.0/15" {
+		t.Errorf("downloaded file = %q", string(data))
+	}
+
+	cfg.PrefixesFile = outPath
 	fileRes, err := catalog.LoadEffective(context.Background(), cfg, srv.Client())
 	if err != nil {
 		t.Fatalf("LoadEffective(local file) error: %v", err)
 	}
 
-	if fileRes.Source != localFile || len(fileRes.Prefixes) != 1 || fileRes.Prefixes[0].String() != "74.125.0.0/16" {
+	if fileRes.Source != outPath || len(fileRes.Prefixes) != 1 || fileRes.Prefixes[0].String() != "142.250.0.0/15" {
 		t.Errorf("unexpected local file result: %+v", fileRes)
 	}
 }

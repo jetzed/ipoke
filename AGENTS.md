@@ -15,7 +15,8 @@
 - `internal/runner`: OS command execution and privilege interfaces (stdlib only).
 - `internal/version`: build-time version metadata (stdlib only).
 - `internal/diag`: IPv6 reachability and IPv4 block probes (stdlib only).
-- `internal/catalog`: embedded baseline `google-prefixes.txt`, plain-text HTTPS fetch in memory, CIDR validation/DNS exclusion, atomic helper for OS persistence files (no JSON/GCP subtraction in CLI binary).
+- `internal/catalog`: plain-text HTTPS fetch in memory, syntax-only IPv4 CIDR validation, optional `download` save, atomic helper for OS persistence files (no embed, no JSON, no hardcoded DNS exclusion in CLI binary).
+- `data/google-prefixes.txt`: generated catalog feed updated independently of binary releases by `scripts/update-prefixes`.
 - `internal/platform`: OS backends (`windows.go`, `linux.go`, `darwin.go`) behind `Backend` interface with build-tagged `new_*.go` factories.
 - `scripts/check`: cross-platform repo policy, fmt, build, and Conventional Commits verifier.
 - `scripts/update-prefixes`: daily prefix updater fetching Google `goog.json`/`cloud.json` and subtracting GCP ranges.
@@ -25,9 +26,9 @@
 
 - Never commit secrets, tokens, keys, `.env` files, or built binaries (`bin/`, `dist/`).
 - Never skip hooks (`--no-verify`), weaken lint/security rules, delete/skip failing tests, or add blanket `nolint` suppressions.
-- Never allow prefixes covering Google Public DNS (`8.8.8.8` or `8.8.4.4`) in `internal/catalog/google-prefixes.txt`.
+- Never allow prefixes covering Google Public DNS (`8.8.8.8` or `8.8.4.4`) in `data/google-prefixes.txt`.
 - Never use floating tags in `.github/workflows/*.yml`; pin every external action to a 40-char commit SHA.
-- Never mutate or force-push published `v*` tags or releases; every prefix update creates a new immutable PATCH version.
+- Never mutate or force-push published `v*` tags or releases.
 - Never invoke an intermediate shell for OS commands; pass explicit argv slices via `runner.CommandRunner` (or validated stdin script for Windows PowerShell).
 - Never guess versions, commit SHAs, flags, or license text. Verify live against official upstream sources.
 

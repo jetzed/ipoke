@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   update-prefixes:
-    name: Check and Open Auto-Merge PR
+    name: Regenerate Catalog and Open Auto-Merge PR
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,7 +49,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Fetch catalogs and update files if changed
+      - name: Regenerate data/google-prefixes.txt if changed
         id: update
         run: go run ./scripts/update-prefixes --github-output "$GITHUB_OUTPUT"
 
@@ -57,28 +57,26 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          NEW_VER: ${{ steps.update.outputs.version }}
           ADDED: ${{ steps.update.outputs.added }}
           REMOVED: ${{ steps.update.outputs.removed }}
           TOTAL: ${{ steps.update.outputs.total }}
         run: |
           set -euo pipefail
-          branch="automation/prefixes-v${NEW_VER}"
+          branch="automation/regenerate-prefixes"
+          msg="chore(prefixes): regenerate data/google-prefixes.txt (+${ADDED}/-${REMOVED}, ${TOTAL} total)"
           git config user.name "ipoke-bot[bot]"
           git config user.email "ipoke-bot[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add internal/catalog/google-prefixes.txt VERSION internal/version/version.go CHANGELOG.md
-          git commit \
-            -m "chore(prefixes): update Google Core IPv4 prefixes (v${NEW_VER})" \
-            -m "Added: ${ADDED} subnets, Removed: ${REMOVED} subnets (Total: ${TOTAL})."
+          git add data/google-prefixes.txt
+          git commit -m "$msg"
           git push --force-with-lease origin "$branch"
 
           if ! gh pr view "$branch" >/dev/null 2>&1; then
             gh pr create \
               --base main \
               --head "$branch" \
-              --title "chore(prefixes): update Google Core IPv4 prefixes (v${NEW_VER})" \
-              --body "Automated daily prefix catalog update (+${ADDED}/-${REMOVED} subnets, ${TOTAL} total). Auto-merge will complete once required CI checks pass; merging VERSION triggers the immutable v${NEW_VER} release."
+              --title "$msg" \
+              --body "Regenerated \`data/google-prefixes.txt\` from upstream catalogs (+${ADDED}/-${REMOVED} subnets, ${TOTAL} total). Data updates are decoupled from CLI binary releases and do not bump \`VERSION\` or modify \`CHANGELOG.md\`."
           fi
 
           gh pr merge "$branch" --auto --squash

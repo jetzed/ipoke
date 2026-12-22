@@ -13,7 +13,7 @@ import (
 
 const (
 	// DefaultPrefixesURL is the raw GitHub URL for the maintained Google Core IPv4 prefix list.
-	DefaultPrefixesURL = "https://raw.githubusercontent.com/jetzed/ipoke/main/internal/catalog/google-prefixes.txt"
+	DefaultPrefixesURL = "https://raw.githubusercontent.com/jetzed/ipoke/main/data/google-prefixes.txt"
 	// DefaultHTTPTimeout is the default timeout for downloading the prefix list.
 	DefaultHTTPTimeout = 10 * time.Second
 	// DefaultDiagTimeout is the default timeout for connectivity probe dials.

@@ -14,29 +14,6 @@ import (
 	"github.com/jetzed/ipoke/internal/catalog"
 )
 
-func setupFakeRepo(t *testing.T, prefixes, ver, changelog string) string {
-	t.Helper()
-
-	root := t.TempDir()
-	mustWrite := func(rel, content string) {
-		full := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", full, err)
-		}
-
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", full, err)
-		}
-	}
-
-	mustWrite(defaultPrefixRelPath, prefixes)
-	mustWrite(defaultVersionRelPath, ver+"\n")
-	mustWrite(defaultGoVerRelPath, "package version\n\nvar (\n\tVersion = \""+ver+"\"\n)\n")
-	mustWrite(defaultChangelogPath, changelog)
-
-	return root
-}
-
 func TestRunNoOpWhenUnchanged(t *testing.T) {
 	t.Parallel()
 
@@ -50,7 +27,16 @@ func TestRunNoOpWhenUnchanged(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	root := setupFakeRepo(t, "142.250.0.0/15\n", "0.1.0", "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-12-22\n")
+	root := t.TempDir()
+	prefixPath := filepath.Join(root, defaultPrefixRelPath)
+	if err := os.MkdirAll(filepath.Dir(prefixPath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(prefixPath, []byte("142.250.0.0/15\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	ghOut := filepath.Join(root, "gh.out")
 
 	var buf bytes.Buffer
@@ -59,7 +45,6 @@ func TestRunNoOpWhenUnchanged(t *testing.T) {
 		"--goog-url", srv.URL + "/goog.json",
 		"--cloud-url", srv.URL + "/cloud.json",
 		"--github-output", ghOut,
-		"--date", "2026-12-23",
 	}, &buf, srv.Client())
 	if err != nil {
 		t.Fatalf("run() error: %v", err)
@@ -69,18 +54,13 @@ func TestRunNoOpWhenUnchanged(t *testing.T) {
 		t.Errorf("expected no-op output, got %q", buf.String())
 	}
 
-	verBytes, _ := os.ReadFile(filepath.Join(root, defaultVersionRelPath))
-	if strings.TrimSpace(string(verBytes)) != "0.1.0" {
-		t.Errorf("VERSION changed unexpectedly: %q", string(verBytes))
-	}
-
 	outBytes, _ := os.ReadFile(ghOut)
 	if !strings.Contains(string(outBytes), "changed=false") {
 		t.Errorf("expected changed=false in github-output, got %q", string(outBytes))
 	}
 }
 
-func TestRunBumpsPatchAndUpdatesChangelog(t *testing.T) {
+func TestRunCreatesCatalogFromScratchAndUpdates(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +73,7 @@ func TestRunBumpsPatchAndUpdatesChangelog(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	root := setupFakeRepo(t, "142.250.0.0/15\n", "0.1.0", "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-12-22\n")
+	root := t.TempDir()
 	ghOut := filepath.Join(root, "gh.out")
 
 	var buf bytes.Buffer
@@ -102,29 +82,23 @@ func TestRunBumpsPatchAndUpdatesChangelog(t *testing.T) {
 		"--goog-url", srv.URL + "/goog.json",
 		"--cloud-url", srv.URL + "/cloud.json",
 		"--github-output", ghOut,
-		"--date", "2026-12-23",
 	}, &buf, srv.Client())
 	if err != nil {
 		t.Fatalf("run() error: %v", err)
 	}
 
-	verBytes, _ := os.ReadFile(filepath.Join(root, defaultVersionRelPath))
-	if strings.TrimSpace(string(verBytes)) != "0.1.1" {
-		t.Errorf("VERSION = %q, want 0.1.1", string(verBytes))
+	data, err := os.ReadFile(filepath.Join(root, defaultPrefixRelPath))
+	if err != nil {
+		t.Fatalf("expected catalog created: %v", err)
 	}
 
-	goVerBytes, _ := os.ReadFile(filepath.Join(root, defaultGoVerRelPath))
-	if !strings.Contains(string(goVerBytes), `Version = "0.1.1"`) {
-		t.Errorf("version.go not updated: %s", string(goVerBytes))
-	}
-
-	clBytes, _ := os.ReadFile(filepath.Join(root, defaultChangelogPath))
-	if !strings.Contains(string(clBytes), "## [0.1.1] - 2026-12-23") || !strings.Contains(string(clBytes), "+1/-0 subnets, 2 total") {
-		t.Errorf("CHANGELOG.md unexpected:\n%s", string(clBytes))
+	want := "142.250.0.0/15\n172.217.0.0/16\n"
+	if string(data) != want {
+		t.Errorf("catalog = %q, want %q", string(data), want)
 	}
 
 	outBytes, _ := os.ReadFile(ghOut)
-	if !strings.Contains(string(outBytes), "changed=true") || !strings.Contains(string(outBytes), "version=0.1.1") {
+	if !strings.Contains(string(outBytes), "changed=true") || !strings.Contains(string(outBytes), "added=2") {
 		t.Errorf("github-output unexpected: %q", string(outBytes))
 	}
 }

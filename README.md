@@ -48,7 +48,9 @@ ipoke version
 ipoke help
 ipoke status
 ipoke test
+ipoke download --out google-prefixes.txt
 ipoke start
+ipoke start --no-fetch --prefixes-file google-prefixes.txt
 ipoke stop
 ipoke enable
 ipoke disable
@@ -56,25 +58,30 @@ ipoke disable
 
 Optional flags:
 
-- `--prefixes-url <url>` — override HTTPS URL for the maintained `google-prefixes.txt`
-- `--prefixes-file <path>` — override with a local IPv4 prefix list file
-- `--no-fetch` — skip online fetch; use local file (if set) or embedded baseline
+- `--prefixes-url <url>` — override HTTPS URL for `data/google-prefixes.txt`
+- `--prefixes-file <path>` — local IPv4 prefix list file (fallback or offline mode)
+- `--no-fetch` — skip online download; requires `--prefixes-file`
+- `--out <path>` — output file path for `download` (default: `google-prefixes.txt`)
 
-IPoke reads `google-prefixes.txt` directly into memory from GitHub (falling back
-to the embedded baseline inside the binary if offline) and writes **zero**
-cache files on disk. GCP subtraction runs only in GitHub Actions.
+IPoke reads `data/google-prefixes.txt` directly into memory from GitHub and
+carries no embedded prefix list or hardcoded DNS exclusion. It writes zero files
+on disk unless you explicitly run `ipoke download`. If the network is
+unavailable and `--prefixes-file` is not set, it fails explicitly.
 
 See [.env.example](.env.example) for the complete list of supported `IPOKE_*`
 environment variables (note: `.env` files are not auto-loaded).
 
-## Automated Prefix Updates & Releases
+## Automated Prefix Data Updates & Releases
 
 A daily GitHub Actions workflow (`.github/workflows/update-prefixes.yml`) checks
-Google's official `goog.json` and `cloud.json` catalogs. When the filtered
-Google Core IPv4 list changes, it bumps `VERSION`, `internal/version/version.go`,
-and `CHANGELOG.md`, opens an auto-merge PR, and upon merge publishes a new
-immutable `vX.Y.Z` GitHub Release with cross-platform archives, SHA-256
-checksums, SPDX SBOMs, and Sigstore build provenance attestations.
+Google's official `goog.json` and `cloud.json` catalogs, excludes Google Public
+DNS (`8.8.8.8` / `8.8.4.4`) and overlapping GCP ranges, and opens an auto-merge
+PR updating only `data/google-prefixes.txt` (independent of CLI binary
+releases, `VERSION`, and `CHANGELOG.md`).
+
+CLI releases (`vX.Y.Z`) are published via GoReleaser v2 whenever `VERSION` is
+updated on `main` or a `v*` tag is pushed, including cross-platform archives,
+SHA-256 checksums, SPDX SBOMs, and Sigstore build provenance attestations.
 
 ## Documentation
 

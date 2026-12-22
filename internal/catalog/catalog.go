@@ -1,10 +1,9 @@
-// Package catalog parses, validates, embeds, and fetches Google Core IPv4 prefixes in memory.
+// Package catalog parses, validates, fetches, and saves IPv4 CIDR prefix lists.
 package catalog
 
 import (
 	"cmp"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -22,18 +21,16 @@ import (
 const (
 	maxPrefixListBytes = 1024 * 1024
 	dirPerm            = 0o750
+	filePerm           = 0o644
 )
 
-//go:embed google-prefixes.txt
-var embeddedPrefixes string
-
-// Sentinel errors returned when parsing, validating, or fetching prefixes fails.
+// Sentinel errors returned when parsing, loading, or fetching prefixes fails.
 var (
-	ErrEmptyCatalog    = errors.New("filtered prefix catalog is empty")
+	ErrEmptyCatalog    = errors.New("prefix list is empty")
 	ErrInvalidPrefix   = errors.New("invalid IPv4 CIDR prefix")
-	ErrForbiddenPrefix = errors.New("prefix covers excluded Google Public DNS address")
 	ErrCatalogTooLarge = errors.New("prefix list response exceeded maximum size")
 	ErrHTTPStatus      = errors.New("unexpected HTTP status")
+	ErrNoPrefixSource  = errors.New("no prefix list available; check connectivity or pass --prefixes-file")
 )
 
 // LoadResult describes the effective prefixes loaded and where they originated.
@@ -43,12 +40,8 @@ type LoadResult struct {
 	Warning  string
 }
 
-// EmbeddedBaseline parses and returns the compiled-in offline baseline prefixes.
-func EmbeddedBaseline() ([]netip.Prefix, error) {
-	return ParseText(embeddedPrefixes)
-}
-
 // ParseText parses newline-delimited IPv4 CIDR prefixes, skipping blank lines and comments.
+// It performs syntax validation only and enforces no hardcoded IP exclusions.
 func ParseText(text string) ([]netip.Prefix, error) {
 	lines := strings.Split(text, "\n")
 	prefixes := make([]netip.Prefix, 0, len(lines))
@@ -64,12 +57,7 @@ func ParseText(text string) ([]netip.Prefix, error) {
 			return nil, fmt.Errorf("%w on line %d: %q", ErrInvalidPrefix, i+1, line)
 		}
 
-		canonical := p.Masked()
-		if CoversGoogleDNS(canonical) {
-			return nil, fmt.Errorf("%w on line %d: %s", ErrForbiddenPrefix, i+1, canonical)
-		}
-
-		prefixes = append(prefixes, canonical)
+		prefixes = append(prefixes, p.Masked())
 	}
 
 	prefixes = SortAndDedupe(prefixes)
@@ -93,7 +81,7 @@ func FormatText(prefixes []netip.Prefix) string {
 	return b.String()
 }
 
-// FetchText downloads and validates the plain-text prefix list directly into memory without writing files.
+// FetchText downloads and syntax-validates the plain-text prefix list in memory.
 func FetchText(ctx context.Context, client *http.Client, rawURL string) ([]netip.Prefix, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -130,8 +118,22 @@ func FetchText(ctx context.Context, client *http.Client, rawURL string) ([]netip
 	return ParseText(string(body))
 }
 
-// LoadEffective loads prefixes in memory from online URL, optional explicit file, or embedded baseline.
-// It never writes any cache or data files to disk.
+// DownloadTo fetches the remote prefix list and writes it atomically to outPath.
+func DownloadTo(ctx context.Context, client *http.Client, rawURL, outPath string) ([]netip.Prefix, error) {
+	prefixes, err := FetchText(ctx, client, rawURL)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := WriteFileAtomic(outPath, []byte(FormatText(prefixes)), filePerm); err != nil {
+		return nil, err
+	}
+
+	return prefixes, nil
+}
+
+// LoadEffective loads prefixes from the remote URL or an explicitly provided local file.
+// It never writes files to disk and carries no embedded fallback list.
 func LoadEffective(ctx context.Context, cfg config.Config, client *http.Client) (LoadResult, error) {
 	var warnings []string
 
@@ -165,16 +167,11 @@ func LoadEffective(ctx context.Context, cfg config.Config, client *http.Client) 
 		}, nil
 	}
 
-	baseline, err := EmbeddedBaseline()
-	if err != nil {
-		return LoadResult{}, fmt.Errorf("load embedded baseline: %w", err)
+	if len(warnings) > 0 {
+		return LoadResult{}, fmt.Errorf("%w (%s)", ErrNoPrefixSource, strings.Join(warnings, "; "))
 	}
 
-	return LoadResult{
-		Prefixes: baseline,
-		Source:   "embedded",
-		Warning:  strings.Join(warnings, "; "),
-	}, nil
+	return LoadResult{}, ErrNoPrefixSource
 }
 
 // Diff returns added and removed prefixes comparing next against prev.
@@ -202,14 +199,6 @@ func Diff(prev, next []netip.Prefix) (added, removed []netip.Prefix) {
 	}
 
 	return SortAndDedupe(added), SortAndDedupe(removed)
-}
-
-// CoversGoogleDNS reports whether p contains Google Public DNS (8.8.8.8 or 8.8.4.4).
-func CoversGoogleDNS(p netip.Prefix) bool {
-	dnsPrimary := netip.AddrFrom4([4]byte{8, 8, 8, 8})
-	dnsSecondary := netip.AddrFrom4([4]byte{8, 8, 4, 4})
-
-	return p.Contains(dnsPrimary) || p.Contains(dnsSecondary)
 }
 
 // SortAndDedupe sorts IPv4 prefixes canonically and removes duplicates.
