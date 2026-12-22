@@ -49,8 +49,8 @@ automated PRs trigger required CI checks and respect branch protection.
    - All other permissions: No access
 2. Install the App **only** on `jetzed/ipoke`.
 3. Generate a private key (`.pem`), store it as repository secret
-   `IPOKE_APP_PRIVATE_KEY`, and store the App ID as repository variable
-   `IPOKE_APP_ID`.
+   `IPOKE_APP_PRIVATE_KEY`, and store the App Client ID as repository variable
+   `IPOKE_APP_CLIENT_ID`.
 4. **Rotation:** Generate a new private key in the App settings, replace
    `IPOKE_APP_PRIVATE_KEY`, trigger `workflow_dispatch` on
    `update-prefixes.yml` to verify, then revoke the old key immediately.
