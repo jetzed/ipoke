@@ -40,8 +40,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -53,10 +52,11 @@ jobs:
         id: update
         run: go run ./scripts/update-prefixes --github-output "$GITHUB_OUTPUT"
 
-      - name: Commit, open PR, and enable auto-merge
+      - name: Commit via GitHub API, open PR, and enable auto-merge
         if: steps.update.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
           ADDED: ${{ steps.update.outputs.added }}
           REMOVED: ${{ steps.update.outputs.removed }}
           TOTAL: ${{ steps.update.outputs.total }}
@@ -64,19 +64,39 @@ jobs:
           set -euo pipefail
           branch="automation/regenerate-prefixes"
           msg="chore(prefixes): regenerate data/google-prefixes.txt (+${ADDED}/-${REMOVED}, ${TOTAL} total)"
-          git config user.name "ipoke-bot[bot]"
-          git config user.email "ipoke-bot[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          git add data/google-prefixes.txt
-          git commit -m "$msg"
-          git push --force-with-lease origin "$branch"
+          main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha')"
 
-          if ! gh pr view "$branch" >/dev/null 2>&1; then
+          if gh api "repos/${REPO}/git/ref/heads/${branch}" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/${REPO}/git/refs/heads/${branch}" \
+              -f sha="$main_sha" -F force=true >/dev/null
+          else
+            gh api --method POST "repos/${REPO}/git/refs" \
+              -f ref="refs/heads/${branch}" -f sha="$main_sha" >/dev/null
+          fi
+
+          content_b64="$(base64 -w 0 data/google-prefixes.txt)"
+          existing_sha="$(gh api "repos/${REPO}/contents/data/google-prefixes.txt?ref=${branch}" --jq '.sha' 2>/dev/null || true)"
+
+          if [ -n "$existing_sha" ]; then
+            gh api --method PUT "repos/${REPO}/contents/data/google-prefixes.txt" \
+              -f message="$msg" \
+              -f content="$content_b64" \
+              -f branch="$branch" \
+              -f sha="$existing_sha" >/dev/null
+          else
+            gh api --method PUT "repos/${REPO}/contents/data/google-prefixes.txt" \
+              -f message="$msg" \
+              -f content="$content_b64" \
+              -f branch="$branch" >/dev/null
+          fi
+
+          if ! gh pr view "$branch" --repo "$REPO" >/dev/null 2>&1; then
             gh pr create \
+              --repo "$REPO" \
               --base main \
               --head "$branch" \
               --title "$msg" \
               --body "Regenerated \`data/google-prefixes.txt\` from upstream catalogs (+${ADDED}/-${REMOVED} subnets, ${TOTAL} total). Data updates are decoupled from CLI binary releases and do not bump \`VERSION\` or modify \`CHANGELOG.md\`."
           fi
 
-          gh pr merge "$branch" --auto --squash
+          gh pr merge "$branch" --repo "$REPO" --auto --squash
