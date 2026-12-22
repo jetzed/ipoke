@@ -1,0 +1,84 @@
+name: Update Google IPv4 Prefixes
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-prefixes
+  cancel-in-progress: false
+
+jobs:
+  update-prefixes:
+    name: Check and Open Auto-Merge PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify GitHub App configuration
+        env:
+          APP_ID: ${{ vars.IPOKE_APP_ID }}
+        run: |
+          if [ -z "$APP_ID" ]; then
+            echo "::error::Missing repository variable IPOKE_APP_ID (and secret IPOKE_APP_PRIVATE_KEY). See docs/runbook.md."
+            exit 1
+          fi
+
+      - name: Generate short-lived GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.IPOKE_APP_ID }}
+          private-key: ${{ secrets.IPOKE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Fetch catalogs and update files if changed
+        id: update
+        run: go run ./scripts/update-prefixes --github-output "$GITHUB_OUTPUT"
+
+      - name: Commit, open PR, and enable auto-merge
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          NEW_VER: ${{ steps.update.outputs.version }}
+          ADDED: ${{ steps.update.outputs.added }}
+          REMOVED: ${{ steps.update.outputs.removed }}
+          TOTAL: ${{ steps.update.outputs.total }}
+        run: |
+          set -euo pipefail
+          branch="automation/prefixes-v${NEW_VER}"
+          git config user.name "ipoke-bot[bot]"
+          git config user.email "ipoke-bot[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add internal/catalog/google-prefixes.txt VERSION internal/version/version.go CHANGELOG.md
+          git commit \
+            -m "chore(prefixes): update Google Core IPv4 prefixes (v${NEW_VER})" \
+            -m "Added: ${ADDED} subnets, Removed: ${REMOVED} subnets (Total: ${TOTAL})."
+          git push --force-with-lease origin "$branch"
+
+          if ! gh pr view "$branch" >/dev/null 2>&1; then
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore(prefixes): update Google Core IPv4 prefixes (v${NEW_VER})" \
+              --body "Automated daily prefix catalog update (+${ADDED}/-${REMOVED} subnets, ${TOTAL} total). Auto-merge will complete once required CI checks pass; merging VERSION triggers the immutable v${NEW_VER} release."
+          fi
+
+          gh pr merge "$branch" --auto --squash

@@ -1,0 +1,11 @@
+name: Feature Request
+description: Propose a focused improvement to IPoke.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Proposal
+      description: Describe the problem and the proposed change.
+    validations:
+      required: true
