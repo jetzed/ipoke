@@ -85,8 +85,5 @@ These settings live on GitHub and cannot be committed to Git. Enable them on
     contents and packages permissions**.
   - Disable "Allow GitHub Actions to create and approve pull requests" (the
     scoped GitHub App handles PRs cleanly).
-- [ ] **CODEOWNERS:**
-  - Confirm the GitHub `@handle` or `@jetzed/<team>` to add `.github/CODEOWNERS`
-    covering `.github/`, `AGENTS.md`, `docs/adr/`, `.golangci.yml`,
-    `.goreleaser.yaml`, `.gitleaks.toml`, `.zizmor.yml`, `.githooks/`, and
-    `scripts/check/`.
+- [x] **CODEOWNERS:**
+  - `.github/CODEOWNERS` assigns control-plane paths to `@jetzed/maintainers`.
