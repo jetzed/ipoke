@@ -8,6 +8,32 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- `download` subcommand (and menu option `7) Download`) saving the remote
+  plain-text prefix list atomically to a local path (`--out`, default
+  `google-prefixes.txt`) for optional offline use with `--prefixes-file`.
+
+### Changed
+
+- Moved the maintained prefix catalog URL from `internal/catalog/google-prefixes.txt`
+  to `data/google-prefixes.txt`.
+- Decoupled daily `data/google-prefixes.txt` updates from CLI binary releases:
+  `update-prefixes.yml` now regenerates only `data/google-prefixes.txt` via
+  auto-merge PR without bumping `VERSION`, editing `CHANGELOG.md`, or rebuilding
+  binaries.
+
+### Removed
+
+- Removed `//go:embed google-prefixes.txt` from the CLI binary. Without network
+  access and without `--prefixes-file`, IPoke now fails explicitly instead of
+  falling back to a stale compiled-in list.
+- Removed hardcoded Google Public DNS (`8.8.8.8` / `8.8.4.4`) exclusion checks
+  from the runtime CLI binary. DNS exclusion remains enforced in
+  `scripts/update-prefixes` and `scripts/check` for `data/google-prefixes.txt`.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

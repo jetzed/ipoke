@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,7 +96,7 @@ func checkFiles(root string, files []string) error {
 
 	for _, f := range files {
 		clean := filepath.ToSlash(f)
-		if clean == "internal/catalog/google-prefixes.txt" {
+		if clean == "data/google-prefixes.txt" {
 			errs = append(errs, checkPrefixCatalog(root)...)
 		}
 
@@ -171,20 +172,33 @@ func checkHookModes(ctx context.Context, root string) []string {
 }
 
 func checkPrefixCatalog(root string) []string {
-	path := filepath.Join(root, "internal/catalog/google-prefixes.txt")
+	const relPath = "data/google-prefixes.txt"
+	path := filepath.Join(root, relPath)
 	raw, err := os.ReadFile(path) //nolint:gosec // Reads fixed repository catalog path under root.
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
 		return []string{fmt.Sprintf("read prefix catalog: %v", err)}
 	}
 
 	prefixes, err := catalog.ParseText(string(raw))
 	if err != nil {
-		return []string{fmt.Sprintf("internal/catalog/google-prefixes.txt invalid: %v", err)}
+		return []string{relPath + " invalid: " + err.Error()}
+	}
+
+	dnsPrimary := netip.AddrFrom4([4]byte{8, 8, 8, 8})
+	dnsSecondary := netip.AddrFrom4([4]byte{8, 8, 4, 4})
+	for _, p := range prefixes {
+		if p.Contains(dnsPrimary) || p.Contains(dnsSecondary) {
+			return []string{relPath + ": prefix covers excluded Google Public DNS address: " + p.String()}
+		}
 	}
 
 	canonical := catalog.FormatText(prefixes)
 	if string(raw) != canonical {
-		return []string{"internal/catalog/google-prefixes.txt is not canonically sorted/deduplicated"}
+		return []string{relPath + " is not canonically sorted/deduplicated"}
 	}
 
 	return nil

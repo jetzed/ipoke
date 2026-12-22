@@ -17,4 +17,5 @@ numbered ADR that supersedes the previous one.
 | [0005](0005-apache-2-0-license-and-identity.md) | Project identity, module path, and Apache-2.0 license | Accepted | 2026-12-22 |
 | [0006](0006-single-entry-point-and-quality-gates.md) | Cross-platform Make entry point, Go policy checker, and SHA-pinned CI | Accepted | 2026-12-22 |
 | [0007](0007-macos-pf-anchor-and-launchdaemon.md) | macOS PF anchor/table and LaunchDaemon persistence | Accepted | 2026-12-22 |
-| [0008](0008-github-hosted-prefix-list-zero-local-cache.md) | In-memory GitHub-hosted prefix list with zero local cache files | Accepted | 2026-12-22 |
+| [0008](0008-github-hosted-prefix-list-zero-local-cache.md) | In-memory GitHub-hosted prefix list with zero local cache files | Superseded by ADR-0009 | 2026-12-22 |
+| [0009](0009-decouple-prefix-data-no-embed.md) | Decouple `data/google-prefixes.txt` from CLI binary with no embed or hardcoded DNS | Accepted | 2026-12-22 |

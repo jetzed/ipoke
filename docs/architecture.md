@@ -27,14 +27,17 @@ These boundaries are enforced mechanically by `depguard` in `.golangci.yml`.
 1. `internal/config` parses and validates environment variables (`IPOKE_*`),
    enforcing `https://` URLs and bounded positive timeouts (`<= 60s`).
 2. `internal/catalog.LoadEffective`:
-   - Attempts HTTPS download of the plain-text `google-prefixes.txt` maintained
-     in this repository (1 MiB body cap, zero disk writes).
-   - Parses and validates canonical IPv4 CIDR entries via `net/netip`, rejecting
-     any prefix covering Google Public DNS (`8.8.8.8`, `8.8.4.4`).
-   - Falls back to `--prefixes-file` when explicitly set, or to the embedded
-     baseline compiled via `//go:embed`.
-   - `encoding/json` and GCP `cloud.json` subtraction are forbidden in `cmd/`
-     and `internal/` via `depguard` and live solely in `scripts/update-prefixes`.
+   - Attempts HTTPS download of the plain-text `data/google-prefixes.txt` feed
+     maintained in this repository (1 MiB body cap, zero disk writes).
+   - Performs syntax-only IPv4 CIDR validation via `net/netip` (no embedded
+     fallback list and no hardcoded DNS exclusions inside the CLI binary).
+   - Falls back to `--prefixes-file` when explicitly provided; otherwise fails
+     explicitly.
+   - `ipoke download --out <path>` saves the exact remote plain-text list
+     atomically for optional offline use with `--no-fetch --prefixes-file`.
+   - `encoding/json`, GCP `cloud.json` subtraction, and Google Public DNS
+     (`8.8.8.8`, `8.8.4.4`) exclusion are enforced strictly in
+     `scripts/update-prefixes` and `scripts/check`.
 3. `internal/platform.Backend` applies or removes the prefixes via OS-native
    utilities behind `runner.CommandRunner` (no intermediate shell concatenation):
    - **Windows:** `powershell.exe` over stdin manages the persistent outbound
@@ -52,9 +55,10 @@ These boundaries are enforced mechanically by `depguard` in `.golangci.yml`.
 
 - `.github/workflows/update-prefixes.yml` runs daily via a short-lived GitHub
   App token (`actions/create-github-app-token`), executing
-  `scripts/update-prefixes`. When prefixes change, it opens an auto-merge PR on
-  a dedicated branch instead of pushing directly to protected `main`.
-- Merging `VERSION` triggers `.github/workflows/release.yml`, which tags
+  `scripts/update-prefixes`. When upstream catalogs change, it opens an
+  auto-merge PR updating only `data/google-prefixes.txt` (decoupled from CLI
+  binary releases, `VERSION`, and `CHANGELOG.md`).
+- Merging a `VERSION` change triggers `.github/workflows/release.yml`, which tags
   `v<VERSION>` if absent, runs GoReleaser v2 for 6 OS/arch targets, generates
   SPDX SBOMs via Syft, computes SHA-256 checksums, and attests provenance via
   `actions/attest`.

@@ -60,7 +60,7 @@ func subtractCloud(googData, cloudData []byte) ([]netip.Prefix, error) {
 
 	clean := make([]netip.Prefix, 0, len(googPrefixes))
 	for _, g := range googPrefixes {
-		if catalog.CoversGoogleDNS(g) {
+		if coversGoogleDNS(g) {
 			continue
 		}
 
@@ -77,6 +77,13 @@ func subtractCloud(googData, cloudData []byte) ([]netip.Prefix, error) {
 	}
 
 	return clean, nil
+}
+
+func coversGoogleDNS(p netip.Prefix) bool {
+	dnsPrimary := netip.AddrFrom4([4]byte{8, 8, 8, 8})
+	dnsSecondary := netip.AddrFrom4([4]byte{8, 8, 4, 4})
+
+	return p.Contains(dnsPrimary) || p.Contains(dnsSecondary)
 }
 
 func fetchUpstreamURL(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {

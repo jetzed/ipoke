@@ -33,9 +33,9 @@ make update-prefixes
 make check
 ```
 
-If prefixes changed, open a PR on a new branch with the updated
-`internal/catalog/google-prefixes.txt`, `VERSION`, `internal/version/version.go`,
-and `CHANGELOG.md`.
+If `data/google-prefixes.txt` changed, open a PR on a new branch with the
+updated `data/google-prefixes.txt` (do not bump `VERSION` or `CHANGELOG.md` for
+data-only updates).
 
 ## GitHub App Setup & Key Rotation (Automated Daily PRs)
 

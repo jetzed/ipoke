@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jetzed/ipoke/internal/app"
+	"github.com/jetzed/ipoke/internal/catalog"
 	"github.com/jetzed/ipoke/internal/platform"
 	"github.com/jetzed/ipoke/internal/version"
 )
@@ -108,12 +111,12 @@ func TestRunVersionAndHelp(t *testing.T) {
 		t.Fatalf("non-tty default error: %v", err)
 	}
 
-	if !strings.Contains(stdout.String(), "Usage:") {
-		t.Errorf("expected usage output on non-tty default, got %q", stdout.String())
+	if !strings.Contains(stdout.String(), "Usage:") || !strings.Contains(stdout.String(), "download") {
+		t.Errorf("expected usage output with download command, got %q", stdout.String())
 	}
 }
 
-func TestRunStartOfflineStatusTestStop(t *testing.T) {
+func TestRunStartOfflineRequiresFileAndWorksWithFile(t *testing.T) {
 	t.Parallel()
 
 	fb := &fakeBackend{
@@ -141,12 +144,22 @@ func TestRunStartOfflineStatusTestStop(t *testing.T) {
 		},
 	}
 
-	if err := app.Run(context.Background(), []string{"start", "--no-fetch"}, deps); err != nil {
-		t.Fatalf("start error: %v", err)
+	err := app.Run(context.Background(), []string{"start", "--no-fetch"}, deps)
+	if !errors.Is(err, catalog.ErrNoPrefixSource) {
+		t.Fatalf("expected ErrNoPrefixSource when --no-fetch without file, got %v", err)
 	}
 
-	if len(fb.started) < 50 {
-		t.Fatalf("expected embedded baseline prefixes applied, got %d", len(fb.started))
+	localFile := filepath.Join(t.TempDir(), "prefixes.txt")
+	if err := os.WriteFile(localFile, []byte("142.250.0.0/15\n74.125.0.0/16\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.Run(context.Background(), []string{"start", "--no-fetch", "--prefixes-file", localFile}, deps); err != nil {
+		t.Fatalf("start with local file error: %v", err)
+	}
+
+	if len(fb.started) != 2 {
+		t.Fatalf("expected 2 prefixes applied, got %d", len(fb.started))
 	}
 
 	stdout.Reset()
@@ -167,7 +180,7 @@ func TestRunStartOfflineStatusTestStop(t *testing.T) {
 	}
 }
 
-func TestRunOnlineFetchMenuAndUnknownCommand(t *testing.T) {
+func TestRunDownloadOnlineFetchMenuAndUnknownCommand(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +215,20 @@ func TestRunOnlineFetchMenuAndUnknownCommand(t *testing.T) {
 		},
 	}
 
+	outPath := filepath.Join(t.TempDir(), "saved.txt")
+	if err := app.Run(context.Background(), []string{"download", "--out", outPath}, deps); err != nil {
+		t.Fatalf("download error: %v", err)
+	}
+
+	saved, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read saved file: %v", err)
+	}
+
+	if strings.TrimSpace(string(saved)) != "142.250.0.0/15" {
+		t.Errorf("saved content = %q", string(saved))
+	}
+
 	if err := app.Run(context.Background(), []string{"start"}, deps); err != nil {
 		t.Fatalf("start online error: %v", err)
 	}
@@ -219,7 +246,7 @@ func TestRunOnlineFetchMenuAndUnknownCommand(t *testing.T) {
 		t.Errorf("expected menu to exit cleanly, got: %s", stdout.String())
 	}
 
-	err := app.Run(context.Background(), []string{"bogus"}, deps)
+	err = app.Run(context.Background(), []string{"bogus"}, deps)
 	if !errors.Is(err, app.ErrUsage) {
 		t.Fatalf("expected ErrUsage, got %v", err)
 	}

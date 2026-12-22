@@ -19,6 +19,8 @@ import (
 	"github.com/jetzed/ipoke/internal/version"
 )
 
+const defaultDownloadPath = "google-prefixes.txt"
+
 // ErrUsage indicates invalid CLI arguments or an unknown subcommand.
 var ErrUsage = errors.New("invalid usage")
 
@@ -65,7 +67,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 		cmd = "menu"
 	}
 
-	cfg, err := loadConfigWithFlags(rest, deps.Getenv, deps.Stderr)
+	cfg, outPath, err := loadConfigWithFlags(rest, deps.Getenv, deps.Stderr)
 	if err != nil {
 		return err
 	}
@@ -75,7 +77,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 		client = &http.Client{Timeout: cfg.HTTPTimeout}
 	}
 
-	return dispatch(ctx, cmd, cfg, client, deps)
+	return dispatch(ctx, cmd, cfg, outPath, client, deps)
 }
 
 func fillDefaultDeps(deps Deps) Deps {
@@ -145,13 +147,14 @@ func splitCommand(args []string) (cmd string, flagArgs []string, err error) {
 
 func flagTakesValue(arg string) bool {
 	return arg == "--prefixes-url" || arg == "-prefixes-url" ||
-		arg == "--prefixes-file" || arg == "-prefixes-file"
+		arg == "--prefixes-file" || arg == "-prefixes-file" ||
+		arg == "--out" || arg == "-out"
 }
 
-func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writer) (config.Config, error) {
+func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writer) (config.Config, string, error) {
 	cfg, err := config.Load(lookup)
 	if err != nil {
-		return config.Config{}, err
+		return config.Config{}, "", err
 	}
 
 	fs := flag.NewFlagSet("ipoke", flag.ContinueOnError)
@@ -159,10 +162,11 @@ func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writ
 
 	prefixesURL := fs.String("prefixes-url", cfg.PrefixesURL, "HTTPS URL for the IPv4 prefix list")
 	prefixesFile := fs.String("prefixes-file", cfg.PrefixesFile, "optional local IPv4 prefix list file")
-	noFetch := fs.Bool("no-fetch", cfg.NoFetch, "disable online fetch; use local file or embedded baseline")
+	noFetch := fs.Bool("no-fetch", cfg.NoFetch, "disable online fetch; require --prefixes-file")
+	outPath := fs.String("out", defaultDownloadPath, "output path for the download command")
 
 	if err := fs.Parse(args); err != nil {
-		return config.Config{}, fmt.Errorf("%w: %w", ErrUsage, err)
+		return config.Config{}, "", fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	cfg.PrefixesURL = *prefixesURL
@@ -170,13 +174,13 @@ func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writ
 	cfg.NoFetch = *noFetch
 
 	if err := cfg.Validate(); err != nil {
-		return config.Config{}, err
+		return config.Config{}, "", err
 	}
 
-	return cfg, nil
+	return cfg, strings.TrimSpace(*outPath), nil
 }
 
-func dispatch(ctx context.Context, cmd string, cfg config.Config, client *http.Client, deps Deps) error {
+func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
 	switch cmd {
 	case "start":
 		return runStart(ctx, cfg, client, deps)
@@ -190,8 +194,10 @@ func dispatch(ctx context.Context, cmd string, cfg config.Config, client *http.C
 		return runStatus(ctx, deps)
 	case "test":
 		return runTest(ctx, cfg, deps)
+	case "download":
+		return runDownload(ctx, cfg, outPath, client, deps)
 	case "menu":
-		return runMenu(ctx, cfg, client, deps)
+		return runMenu(ctx, cfg, outPath, client, deps)
 	default:
 		writeUsage(deps.Stderr)
 
@@ -291,6 +297,21 @@ func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
 	return nil
 }
 
+func runDownload(ctx context.Context, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
+	if outPath == "" {
+		outPath = defaultDownloadPath
+	}
+
+	prefixes, err := catalog.DownloadTo(ctx, client, cfg.PrefixesURL, outPath)
+	if err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "[+] Downloaded %d prefixes to %s.\n", len(prefixes), outPath)
+
+	return nil
+}
+
 func writeUsage(w io.Writer) {
 	_, _ = fmt.Fprint(w, `IPoke - Force Google services over IPv6 by rejecting Google Core IPv4 subnets.
 
@@ -304,13 +325,15 @@ Commands:
   disable    Remove boot persistence and unblock IPv4
   status     Show current blocking and persistence state
   test       Test IPv6 reachability and IPv4 block enforcement
+  download   Save the remote prefix list to a local file (--out)
   menu       Launch interactive console menu (default on interactive TTY)
   version    Show version metadata
   help       Show this help text
 
 Flags:
   --prefixes-url <url>     Override HTTPS URL for google-prefixes.txt
-  --prefixes-file <path>   Override with a local IPv4 prefix file
-  --no-fetch               Skip online download; use local file or embedded baseline
+  --prefixes-file <path>   Local IPv4 prefix file (fallback or offline mode)
+  --no-fetch               Skip online download; requires --prefixes-file
+  --out <path>             Output file path for download (default: google-prefixes.txt)
 `)
 }
