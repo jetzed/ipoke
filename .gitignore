@@ -1,0 +1,32 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors and IDEs
+.idea/
+*.swp
+*.swo
+*~
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go build and test artifacts
+/ipoke
+/ipoke.exe
+/dist/
+/bin/
+*.test
+*.out
+coverage.html
+
+# Runtime catalog caches and logs
+goog.json
+cloud.json
+*.log
+*.bak
