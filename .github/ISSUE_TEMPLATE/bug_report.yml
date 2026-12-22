@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report unexpected IPoke behavior on Windows, Linux, or macOS.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: IPoke Version
+      description: Output of `ipoke version`.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Include steps to reproduce and output of `ipoke status` and `ipoke test`.
+    validations:
+      required: true

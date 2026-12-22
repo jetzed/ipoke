@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks git --staged --redact --no-banner
+else
+    echo "warning: gitleaks not installed locally; CI will enforce secret scanning" >&2
+fi
+
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -z "$staged" ]; then
+    exit 0
+fi
+
+# Check encoding, line endings, catalog, and workflow SHA pins for staged files.
+printf '%s\n' "$staged" | tr '\n' '\0' | xargs -0 go run ./scripts/check files
+
+go_files="$(printf '%s\n' "$staged" | grep '\.go$' || true)"
+if [ -n "$go_files" ]; then
+    unformatted="$(printf '%s\n' "$go_files" | tr '\n' '\0' | xargs -0 gofmt -l)"
+    if [ -n "$unformatted" ]; then
+        echo "Unformatted Go files (run 'make fmt'):" >&2
+        echo "$unformatted" >&2
+        exit 1
+    fi
+    go vet ./...
+fi

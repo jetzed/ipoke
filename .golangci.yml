@@ -1,0 +1,130 @@
+# yaml-language-server: $schema=https://golangci-lint.run/jsonschema/golangci.jsonschema.json
+version: "2"
+
+run:
+  timeout: 5m
+  relative-path-mode: cfg
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/jetzed/ipoke)
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - cyclop
+    - depguard
+    - durationcheck
+    - errname
+    - errorlint
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - godot
+    - godoclint
+    - gomoddirectives
+    - gosec
+    - intrange
+    - makezero
+    - mirror
+    - misspell
+    - modernize
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - perfsprint
+    - predeclared
+    - recvcheck
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+  settings:
+    cyclop:
+      max-complexity: 15
+    gocognit:
+      min-complexity: 20
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    misspell:
+      locale: US
+    depguard:
+      rules:
+        stdlib-only-leaf-packages:
+          files:
+            - "**/internal/config/*.go"
+            - "**/internal/runner/*.go"
+            - "**/internal/version/*.go"
+            - "**/internal/diag/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        catalog-boundaries:
+          files:
+            - "**/internal/catalog/*.go"
+          deny:
+            - pkg: github.com/jetzed/ipoke/internal/app
+              desc: catalog must not depend on app
+            - pkg: github.com/jetzed/ipoke/internal/platform
+              desc: catalog must not depend on platform
+            - pkg: github.com/jetzed/ipoke/internal/diag
+              desc: catalog must not depend on diag
+            - pkg: github.com/jetzed/ipoke/internal/runner
+              desc: catalog must not depend on runner
+        platform-boundaries:
+          files:
+            - "**/internal/platform/*.go"
+          deny:
+            - pkg: github.com/jetzed/ipoke/internal/app
+              desc: platform must not depend on app
+            - pkg: github.com/jetzed/ipoke/internal/diag
+              desc: platform must not depend on diag
+        cmd-entrypoint:
+          files:
+            - "**/cmd/ipoke/*.go"
+          allow:
+            - $gostd
+            - github.com/jetzed/ipoke/internal/app
+        no-json-in-cli:
+          files:
+            - "**/cmd/ipoke/*.go"
+            - "**/internal/**/*.go"
+          deny:
+            - pkg: encoding/json
+              desc: CLI binary reads plain-text prefixes only; JSON parsing belongs in scripts/update-prefixes
+        no-third-party-deps:
+          allow:
+            - $gostd
+            - github.com/jetzed/ipoke
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters:
+          - cyclop
+          - gocognit
+          - gosec
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
