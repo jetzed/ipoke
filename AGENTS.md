@@ -47,7 +47,6 @@
 
 ## Recorded Exclusions
 
-- **CODEOWNERS:** pending user confirmation of exact GitHub `@handle` or `@jetzed/<team>` (do not infer from local git config).
 - **Third-party Go runtime dependencies:** excluded by choice (ADR-0001, ADR-0002) to keep static cross-compilation and supply chain minimal.
 - **Containers, IaC, database migrations, frontend CSP:** not applicable — IPoke is a standalone single-binary local OS CLI.
 - **License text changes:** Apache-2.0 (`Copyright 2026 Jetzed`) is fixed per ADR-0005 unless superseded by an explicit decision.
