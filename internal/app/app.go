@@ -1,0 +1,316 @@
+// Package app implements CLI flag parsing, command dispatch, and the interactive menu for IPoke.
+package app
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/jetzed/ipoke/internal/catalog"
+	"github.com/jetzed/ipoke/internal/config"
+	"github.com/jetzed/ipoke/internal/diag"
+	"github.com/jetzed/ipoke/internal/platform"
+	"github.com/jetzed/ipoke/internal/runner"
+	"github.com/jetzed/ipoke/internal/version"
+)
+
+// ErrUsage indicates invalid CLI arguments or an unknown subcommand.
+var ErrUsage = errors.New("invalid usage")
+
+// Deps bundles external dependencies so the CLI can be unit-tested cleanly.
+type Deps struct {
+	Stdin      io.Reader
+	Stdout     io.Writer
+	Stderr     io.Writer
+	IsTTY      bool
+	Getenv     config.LookupFunc
+	Backend    platform.Backend
+	HTTPClient *http.Client
+	Dial       diag.DialFunc
+	ExePath    func() (string, error)
+}
+
+// Run executes IPoke with the supplied arguments and dependencies.
+func Run(ctx context.Context, args []string, deps Deps) error {
+	deps = fillDefaultDeps(deps)
+
+	cmd, rest, err := splitCommand(args)
+	if err != nil {
+		writeUsage(deps.Stderr)
+
+		return err
+	}
+
+	switch cmd {
+	case "version", "--version", "-v":
+		_, _ = fmt.Fprintln(deps.Stdout, version.String())
+
+		return nil
+	case "help", "--help", "-h":
+		writeUsage(deps.Stdout)
+
+		return nil
+	case "":
+		if !deps.IsTTY {
+			writeUsage(deps.Stdout)
+
+			return nil
+		}
+
+		cmd = "menu"
+	}
+
+	cfg, err := loadConfigWithFlags(rest, deps.Getenv, deps.Stderr)
+	if err != nil {
+		return err
+	}
+
+	client := deps.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: cfg.HTTPTimeout}
+	}
+
+	return dispatch(ctx, cmd, cfg, client, deps)
+}
+
+func fillDefaultDeps(deps Deps) Deps {
+	if deps.Stdin == nil {
+		deps.Stdin = os.Stdin
+	}
+
+	if deps.Stdout == nil {
+		deps.Stdout = os.Stdout
+	}
+
+	if deps.Stderr == nil {
+		deps.Stderr = os.Stderr
+	}
+
+	if deps.Getenv == nil {
+		deps.Getenv = os.LookupEnv
+	}
+
+	if deps.Backend == nil {
+		cmdRunner := runner.ExecRunner{}
+		priv := defaultPrivilegeChecker(cmdRunner)
+		deps.Backend = platform.NewDefaultBackend(cmdRunner, priv)
+	}
+
+	if deps.ExePath == nil {
+		deps.ExePath = os.Executable
+	}
+
+	return deps
+}
+
+func splitCommand(args []string) (cmd string, flagArgs []string, err error) {
+	flagArgs = make([]string, 0, len(args))
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return cmd, append(flagArgs, args[i+1:]...), nil
+		}
+
+		if strings.HasPrefix(arg, "-") {
+			if (arg == "-v" || arg == "--version" || arg == "-h" || arg == "--help") && cmd == "" {
+				return arg, nil, nil
+			}
+
+			flagArgs = append(flagArgs, arg)
+			if flagTakesValue(arg) && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+
+			continue
+		}
+
+		if cmd == "" {
+			cmd = strings.ToLower(arg)
+
+			continue
+		}
+
+		return "", nil, fmt.Errorf("%w: unexpected argument %q", ErrUsage, arg)
+	}
+
+	return cmd, flagArgs, nil
+}
+
+func flagTakesValue(arg string) bool {
+	return arg == "--prefixes-url" || arg == "-prefixes-url" ||
+		arg == "--prefixes-file" || arg == "-prefixes-file"
+}
+
+func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writer) (config.Config, error) {
+	cfg, err := config.Load(lookup)
+	if err != nil {
+		return config.Config{}, err
+	}
+
+	fs := flag.NewFlagSet("ipoke", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+
+	prefixesURL := fs.String("prefixes-url", cfg.PrefixesURL, "HTTPS URL for the IPv4 prefix list")
+	prefixesFile := fs.String("prefixes-file", cfg.PrefixesFile, "optional local IPv4 prefix list file")
+	noFetch := fs.Bool("no-fetch", cfg.NoFetch, "disable online fetch; use local file or embedded baseline")
+
+	if err := fs.Parse(args); err != nil {
+		return config.Config{}, fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+
+	cfg.PrefixesURL = *prefixesURL
+	cfg.PrefixesFile = *prefixesFile
+	cfg.NoFetch = *noFetch
+
+	if err := cfg.Validate(); err != nil {
+		return config.Config{}, err
+	}
+
+	return cfg, nil
+}
+
+func dispatch(ctx context.Context, cmd string, cfg config.Config, client *http.Client, deps Deps) error {
+	switch cmd {
+	case "start":
+		return runStart(ctx, cfg, client, deps)
+	case "stop":
+		return runStop(ctx, deps)
+	case "enable":
+		return runEnable(ctx, cfg, client, deps)
+	case "disable":
+		return runDisable(ctx, deps)
+	case "status":
+		return runStatus(ctx, deps)
+	case "test":
+		return runTest(ctx, cfg, deps)
+	case "menu":
+		return runMenu(ctx, cfg, client, deps)
+	default:
+		writeUsage(deps.Stderr)
+
+		return fmt.Errorf("%w: unknown command %q", ErrUsage, cmd)
+	}
+}
+
+func runStart(ctx context.Context, cfg config.Config, client *http.Client, deps Deps) error {
+	loaded, err := catalog.LoadEffective(ctx, cfg, client)
+	if err != nil {
+		return err
+	}
+
+	if loaded.Warning != "" {
+		_, _ = fmt.Fprintf(deps.Stderr, "[!] %s\n", loaded.Warning)
+	}
+
+	if err := deps.Backend.Start(ctx, loaded.Prefixes); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke active on %s (%d subnets from %s).\n",
+		deps.Backend.Name(), len(loaded.Prefixes), loaded.Source)
+
+	return nil
+}
+
+func runStop(ctx context.Context, deps Deps) error {
+	if err := deps.Backend.Stop(ctx); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke stopped on %s. Standard IPv4 routing restored.\n", deps.Backend.Name())
+
+	return nil
+}
+
+func runEnable(ctx context.Context, cfg config.Config, client *http.Client, deps Deps) error {
+	loaded, err := catalog.LoadEffective(ctx, cfg, client)
+	if err != nil {
+		return err
+	}
+
+	if loaded.Warning != "" {
+		_, _ = fmt.Fprintf(deps.Stderr, "[!] %s\n", loaded.Warning)
+	}
+
+	exePath, _ := deps.ExePath()
+	if err := deps.Backend.Enable(ctx, loaded.Prefixes, exePath); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke enabled persistently on %s (%d subnets from %s).\n",
+		deps.Backend.Name(), len(loaded.Prefixes), loaded.Source)
+
+	return nil
+}
+
+func runDisable(ctx context.Context, deps Deps) error {
+	if err := deps.Backend.Disable(ctx); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke disabled and boot persistence removed on %s.\n", deps.Backend.Name())
+
+	return nil
+}
+
+func runStatus(ctx context.Context, deps Deps) error {
+	st, err := deps.Backend.Status(ctx)
+	if err != nil {
+		return err
+	}
+
+	state := "INACTIVE"
+	if st.Active {
+		state = fmt.Sprintf("ACTIVE (%d subnets blocked)", st.ActiveCount)
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "IPoke Status (%s)\n", st.Platform)
+	_, _ = fmt.Fprintf(deps.Stdout, "  Blocking   : %s\n", state)
+	_, _ = fmt.Fprintf(deps.Stdout, "  Persistence: %s\n", st.PersistenceDetail)
+
+	return nil
+}
+
+func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
+	ruleActive := false
+	if st, err := deps.Backend.Status(ctx); err == nil {
+		ruleActive = st.Active
+	}
+
+	res := diag.Run(ctx, deps.Dial, cfg.DiagTimeout, "", "", ruleActive)
+	_, _ = fmt.Fprintf(deps.Stdout, "IPv6 Reachability : %s\n", res.IPv6Detail)
+	_, _ = fmt.Fprintf(deps.Stdout, "IPv4 Enforcement  : %s\n", res.IPv4Detail)
+
+	return nil
+}
+
+func writeUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `IPoke - Force Google services over IPv6 by rejecting Google Core IPv4 subnets.
+
+Usage:
+  ipoke [command] [flags]
+
+Commands:
+  start      Apply IPv4 block rules immediately
+  stop       Remove IPv4 block rules immediately
+  enable     Enable persistent blocking across reboots
+  disable    Remove boot persistence and unblock IPv4
+  status     Show current blocking and persistence state
+  test       Test IPv6 reachability and IPv4 block enforcement
+  menu       Launch interactive console menu (default on interactive TTY)
+  version    Show version metadata
+  help       Show this help text
+
+Flags:
+  --prefixes-url <url>     Override HTTPS URL for google-prefixes.txt
+  --prefixes-file <path>   Override with a local IPv4 prefix file
+  --no-fetch               Skip online download; use local file or embedded baseline
+`)
+}
