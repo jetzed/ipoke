@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+### Fixed
+
+- Wrote extracted release notes to `RUNNER_TEMP` in CI so GoReleaser publishes releases cleanly (includes all `0.5.0` changes).
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
