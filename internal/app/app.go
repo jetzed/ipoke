@@ -206,7 +206,7 @@ func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string
 		return runTest(ctx, cfg, deps)
 	case "download":
 		return runDownload(ctx, cfg, outPath, client, deps)
-	case "install":
+	case "install", "update":
 		return runInstall(ctx, deps)
 	case "uninstall":
 		return runUninstall(ctx, uninstallOpts, nil, deps)
@@ -383,7 +383,7 @@ Commands:
   status     Show current blocking and persistence state
   test       Test IPv6 reachability and IPv4 block enforcement
   download   Save the remote prefix list to a local file (--out)
-  install    Install ipoke to the user binary directory and PATH
+  install    Install or update ipoke in user bin & PATH (alias: update)
   uninstall  Remove ipoke from the user binary directory and PATH
   menu       Launch interactive console menu (default on interactive TTY)
   version    Show version metadata
