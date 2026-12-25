@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- Full `ipoke update` self-updater: checks if `ipoke` is installed, compares the running version against the latest GitHub Release, downloads and SHA-256-verifies the archive when a newer release exists, or copies the running binary when it is newer or freshly downloaded from another path.
+
 ## [0.3.2] - 2026-12-25
 
 ### Changed

@@ -44,12 +44,12 @@ func runInstall(ctx context.Context, deps Deps) error {
 		src = resolved
 	}
 
-	dir, err := installDir(runtime.GOOS, deps.Getenv)
+	dir, err := installDir(deps.Getenv)
 	if err != nil {
 		return err
 	}
 
-	dst := filepath.Join(dir, binaryName(runtime.GOOS))
+	dst := filepath.Join(dir, binaryName())
 
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create install dir %s: %w", dir, err)
@@ -97,12 +97,12 @@ func runUninstall(ctx context.Context, opts uninstallOptions, scanner *bufio.Sca
 		_, _ = fmt.Fprintf(deps.Stdout, "%s Disabled active rules and persistence.\n", pal.green("[+]"))
 	}
 
-	dir, err := installDir(runtime.GOOS, deps.Getenv)
+	dir, err := installDir(deps.Getenv)
 	if err != nil {
 		return err
 	}
 
-	dst := filepath.Join(dir, binaryName(runtime.GOOS))
+	dst := filepath.Join(dir, binaryName())
 	removedBinary, scheduledDelete, err := removeInstalledBinary(dst, runtime.GOOS)
 	if err != nil {
 		return err
@@ -184,16 +184,16 @@ func promptRuleDecision(scanner *bufio.Scanner, deps Deps) (bool, error) {
 	}
 }
 
-func binaryName(goos string) string {
-	if goos == "windows" {
+func binaryName() string {
+	if runtime.GOOS == "windows" {
 		return "ipoke.exe"
 	}
 
 	return "ipoke"
 }
 
-func installDir(goos string, getenv config.LookupFunc) (string, error) {
-	if goos == "windows" {
+func installDir(getenv config.LookupFunc) (string, error) {
+	if runtime.GOOS == "windows" {
 		if local, ok := getenv("LOCALAPPDATA"); ok && strings.TrimSpace(local) != "" {
 			return filepath.Join(strings.TrimSpace(local), "Programs", "ipoke"), nil
 		}
