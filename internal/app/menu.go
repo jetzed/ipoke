@@ -26,15 +26,16 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 
 	updateCh := startUpdateCheck(ctx, client)
 	latestUpdate := ""
+	promptedUpdate := false
 
 	for {
 		latestUpdate, updateCh = pollUpdateTag(latestUpdate, updateCh)
+		if latestUpdate != "" && !promptedUpdate {
+			promptedUpdate = true
+			maybePromptUpdate(ctx, scanner, latestUpdate, client, deps, pal)
+		}
 
 		_, _ = fmt.Fprintf(deps.Stdout, "\n%s\n", pal.bold(pal.cyan(fmt.Sprintf("=== IPoke v%s (%s) ===", version.Version, deps.Backend.Name()))))
-		if latestUpdate != "" {
-			_, _ = fmt.Fprintf(deps.Stdout, "%s New release available: %s (run `ipoke update`)\n",
-				pal.yellow("[!]"), pal.cyan(latestUpdate))
-		}
 		if err := runStatus(ctx, deps); err != nil {
 			_, _ = fmt.Fprintf(deps.Stderr, "%s Could not read status: %v\n", pal.red("[!]"), err)
 		}
@@ -59,6 +60,25 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 		if err := handleMenuChoice(ctx, choice, isWindows, maxChoice, cfg, outPath, client, scanner, deps); err != nil {
 			_, _ = fmt.Fprintf(deps.Stderr, "%s %v\n", pal.red("[!]"), err)
 		}
+	}
+}
+
+func maybePromptUpdate(ctx context.Context, scanner *bufio.Scanner, latestTag string, client *http.Client, deps Deps, pal palette) {
+	_, _ = fmt.Fprintf(deps.Stdout, "\n%s New release available: %s (current: v%s)\n",
+		pal.yellow("[!]"), pal.cyan(latestTag), version.Version)
+	_, _ = fmt.Fprint(deps.Stdout, pal.bold("Update now? [y/N]: "))
+
+	if !scanner.Scan() {
+		return
+	}
+
+	ans := strings.ToLower(strings.TrimSpace(scanner.Text()))
+	if ans != "y" && ans != "yes" {
+		return
+	}
+
+	if err := runUpdate(ctx, client, deps); err != nil {
+		_, _ = fmt.Fprintf(deps.Stderr, "%s %v\n", pal.red("[!]"), err)
 	}
 }
 
