@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jetzed/ipoke/internal/catalog"
@@ -336,7 +337,7 @@ func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
 
 	ipv4Text := pal.yellow(res.IPv4Detail)
 	if res.IPv4State == "BLOCKED" {
-		ipv4Text = pal.green(res.IPv4Detail)
+		ipv4Text = pal.red(res.IPv4Detail)
 	}
 
 	_, _ = fmt.Fprintf(deps.Stdout, "IPv6 Reachability : %s\n", ipv6Text)
@@ -357,7 +358,13 @@ func runDownload(ctx context.Context, cfg config.Config, outPath string, client 
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "%s Downloaded %d prefixes to %s.\n", pal.green("[+]"), len(prefixes), outPath)
+	absPath := outPath
+	if resolved, err := filepath.Abs(outPath); err == nil {
+		absPath = resolved
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "%s Downloaded %d prefixes to %s.\n",
+		pal.green("[+]"), len(prefixes), pal.cyan(absPath))
 
 	return nil
 }

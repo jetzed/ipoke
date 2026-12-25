@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
+### Changed
+
+- Standardized CLI ANSI colors (`BLOCKED` and menu errors/admin prompts in red).
+- Printed the resolved absolute output path after `ipoke download`.
+- Grouped the interactive menu into `Control`, `Info & Data`, and `Setup`, and merged redundant `Start/Enable` and `Stop/Disable` entries on Windows (1-7) while keeping 1-9 on Linux/macOS.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
