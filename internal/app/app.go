@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jetzed/ipoke/internal/catalog"
@@ -42,6 +43,7 @@ type Deps struct {
 // Run executes IPoke with the supplied arguments and dependencies.
 func Run(ctx context.Context, args []string, deps Deps) error {
 	deps = fillDefaultDeps(deps)
+	cleanupOldBinary(deps.ExePath)
 
 	cmd, rest, err := splitCommand(args)
 	if err != nil {
@@ -202,8 +204,8 @@ func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string
 		return runDisable(ctx, deps)
 	case "status":
 		return runStatus(ctx, deps)
-	case "test":
-		return runTest(ctx, cfg, deps)
+	case "test", "doctor":
+		return runTest(ctx, cfg, client, deps)
 	case "download":
 		return runDownload(ctx, cfg, outPath, client, deps)
 	case "install":
@@ -322,7 +324,7 @@ func runStatus(ctx context.Context, deps Deps) error {
 	return nil
 }
 
-func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
+func runTest(ctx context.Context, cfg config.Config, client *http.Client, deps Deps) error {
 	pal := newPalette(deps.IsTTY, deps.Getenv)
 
 	ruleActive := false
@@ -344,8 +346,55 @@ func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
 
 	_, _ = fmt.Fprintf(deps.Stdout, "IPv6 Reachability : %s\n", ipv6Text)
 	_, _ = fmt.Fprintf(deps.Stdout, "IPv4 Enforcement  : %s\n", ipv4Text)
+	_, _ = fmt.Fprintf(deps.Stdout, "Prefix Feed       : %s\n", checkFeedStatus(ctx, client, cfg.PrefixesURL, pal))
+	_, _ = fmt.Fprintf(deps.Stdout, "Install / PATH    : %s\n", checkInstallStatus(deps.Getenv, pal))
 
 	return nil
+}
+
+func checkFeedStatus(ctx context.Context, client *http.Client, feedURL string, pal palette) string {
+	if client == nil {
+		return pal.dim("skipped")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, feedURL, nil)
+	if err != nil {
+		return pal.red(err.Error())
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return pal.red("unreachable")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return pal.red(resp.Status)
+	}
+
+	return pal.green("OK (" + resp.Status + ")")
+}
+
+func checkInstallStatus(getenv config.LookupFunc, pal palette) string {
+	dir, err := installDir(getenv)
+	if err != nil {
+		return pal.dim(err.Error())
+	}
+
+	dst := filepath.Join(dir, binaryName())
+	if _, statErr := os.Stat(dst); statErr != nil {
+		return pal.yellow("not installed")
+	}
+
+	pathEnv, _ := getenv("PATH")
+	for entry := range strings.SplitSeq(pathEnv, string(os.PathListSeparator)) {
+		if strings.EqualFold(strings.TrimRight(entry, `\/`), strings.TrimRight(dir, `\/`)) ||
+			(runtime.GOOS != "windows" && strings.TrimRight(entry, `/`) == strings.TrimRight(dir, `/`)) {
+			return pal.green("installed & in PATH (" + dst + ")")
+		}
+	}
+
+	return pal.yellow("installed, not in current PATH (" + dst + ")")
 }
 
 func runDownload(ctx context.Context, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
@@ -383,7 +432,7 @@ Commands:
   enable     Enable persistent blocking across reboots
   disable    Remove boot persistence and unblock IPv4
   status     Show current blocking and persistence state
-  test       Test IPv6 reachability and IPv4 block enforcement
+  test       Test IPv6, IPv4, feed, and install status (alias: doctor)
   download   Save the remote prefix list to a local file (--out)
   install    Install ipoke into user bin & PATH
   update     Update installed ipoke (self-copy or download latest release)

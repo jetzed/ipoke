@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -21,38 +22,22 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 		maxChoice = "7"
 	}
 
+	updateCh := startUpdateCheck(ctx, client)
+	latestUpdate := ""
+
 	for {
+		latestUpdate, updateCh = pollUpdateTag(latestUpdate, updateCh)
+
 		_, _ = fmt.Fprintf(deps.Stdout, "\n%s\n", pal.bold(pal.cyan(fmt.Sprintf("=== IPoke v%s (%s) ===", version.Version, deps.Backend.Name()))))
+		if latestUpdate != "" {
+			_, _ = fmt.Fprintf(deps.Stdout, "%s New release available: %s (run `ipoke update`)\n",
+				pal.yellow("[!]"), pal.cyan(latestUpdate))
+		}
 		if err := runStatus(ctx, deps); err != nil {
 			_, _ = fmt.Fprintf(deps.Stderr, "%s Could not read status: %v\n", pal.red("[!]"), err)
 		}
 
-		_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Control ---"))
-		if isWindows {
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Start / Enable - Block Google IPv4 (persistent)\n", pal.cyan("1)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Stop / Disable - Restore Google IPv4\n", pal.cyan("2)"))
-			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Info & Data ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Status         - Refresh status\n", pal.cyan("3)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Test           - Run connectivity checks\n", pal.cyan("4)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Download       - Save prefix list locally\n", pal.cyan("5)"))
-			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Setup ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("6)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Uninstall      - Remove binary & PATH entry\n", pal.cyan("7)"))
-		} else {
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Start     - Block Google IPv4 now\n", pal.cyan("1)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Stop      - Restore Google IPv4 now\n", pal.cyan("2)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Enable    - Persist across reboots\n", pal.cyan("3)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Disable   - Remove persistence & unblock\n", pal.cyan("4)"))
-			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Info & Data ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Status    - Refresh status\n", pal.cyan("5)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Test      - Run connectivity checks\n", pal.cyan("6)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Download  - Save prefix list locally\n", pal.cyan("7)"))
-			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Setup ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("8)"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Uninstall - Remove binary & PATH entry\n", pal.cyan("9)"))
-		}
-		_, _ = fmt.Fprintf(deps.Stdout, "  %s Exit\n", pal.dim("q)"))
-		_, _ = fmt.Fprint(deps.Stdout, pal.bold(fmt.Sprintf("Select [1-%s/q]: ", maxChoice)))
+		printMenuItems(deps.Stdout, isWindows, maxChoice, pal)
 
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
@@ -73,6 +58,56 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 			_, _ = fmt.Fprintf(deps.Stderr, "%s %v\n", pal.red("[!]"), err)
 		}
 	}
+}
+
+func pollUpdateTag(current string, ch <-chan string) (string, <-chan string) {
+	if current != "" || ch == nil {
+		return current, ch
+	}
+
+	select {
+	case tag, ok := <-ch:
+		if !ok {
+			return "", nil
+		}
+
+		if tag != "" {
+			return tag, ch
+		}
+	default:
+	}
+
+	return current, ch
+}
+
+func printMenuItems(w io.Writer, isWindows bool, maxChoice string, pal palette) {
+	_, _ = fmt.Fprintln(w, pal.dim("  --- Control ---"))
+	if isWindows {
+		_, _ = fmt.Fprintf(w, "  %s Start / Enable - Block Google IPv4 (persistent)\n", pal.cyan("1)"))
+		_, _ = fmt.Fprintf(w, "  %s Stop / Disable - Restore Google IPv4\n", pal.cyan("2)"))
+		_, _ = fmt.Fprintln(w, pal.dim("  --- Info & Data ---"))
+		_, _ = fmt.Fprintf(w, "  %s Status         - Refresh status\n", pal.cyan("3)"))
+		_, _ = fmt.Fprintf(w, "  %s Test           - Run connectivity checks\n", pal.cyan("4)"))
+		_, _ = fmt.Fprintf(w, "  %s Download       - Save prefix list locally\n", pal.cyan("5)"))
+		_, _ = fmt.Fprintln(w, pal.dim("  --- Setup ---"))
+		_, _ = fmt.Fprintf(w, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("6)"))
+		_, _ = fmt.Fprintf(w, "  %s Uninstall      - Remove binary & PATH entry\n", pal.cyan("7)"))
+	} else {
+		_, _ = fmt.Fprintf(w, "  %s Start     - Block Google IPv4 now\n", pal.cyan("1)"))
+		_, _ = fmt.Fprintf(w, "  %s Stop      - Restore Google IPv4 now\n", pal.cyan("2)"))
+		_, _ = fmt.Fprintf(w, "  %s Enable    - Persist across reboots\n", pal.cyan("3)"))
+		_, _ = fmt.Fprintf(w, "  %s Disable   - Remove persistence & unblock\n", pal.cyan("4)"))
+		_, _ = fmt.Fprintln(w, pal.dim("  --- Info & Data ---"))
+		_, _ = fmt.Fprintf(w, "  %s Status    - Refresh status\n", pal.cyan("5)"))
+		_, _ = fmt.Fprintf(w, "  %s Test      - Run connectivity checks\n", pal.cyan("6)"))
+		_, _ = fmt.Fprintf(w, "  %s Download  - Save prefix list locally\n", pal.cyan("7)"))
+		_, _ = fmt.Fprintln(w, pal.dim("  --- Setup ---"))
+		_, _ = fmt.Fprintf(w, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("8)"))
+		_, _ = fmt.Fprintf(w, "  %s Uninstall - Remove binary & PATH entry\n", pal.cyan("9)"))
+	}
+
+	_, _ = fmt.Fprintf(w, "  %s Exit\n", pal.dim("q)"))
+	_, _ = fmt.Fprint(w, pal.bold(fmt.Sprintf("Select [1-%s/q]: ", maxChoice)))
 }
 
 func handleMenuChoice(ctx context.Context, choice string, isWindows bool, maxChoice string, cfg config.Config, outPath string, client *http.Client, scanner *bufio.Scanner, deps Deps) error {
@@ -99,7 +134,7 @@ func handleMenuChoice(ctx context.Context, choice string, isWindows bool, maxCho
 	case "5":
 		return runStatus(ctx, deps)
 	case "6":
-		return runTest(ctx, cfg, deps)
+		return runTest(ctx, cfg, client, deps)
 	case "7":
 		return runDownload(ctx, cfg, outPath, client, deps)
 	case "8":
