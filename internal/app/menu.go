@@ -36,7 +36,7 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Test           - Run connectivity checks\n", pal.cyan("4)"))
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Download       - Save prefix list locally\n", pal.cyan("5)"))
 			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Setup ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install        - Copy to user bin & add to PATH\n", pal.cyan("6)"))
+			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("6)"))
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Uninstall      - Remove binary & PATH entry\n", pal.cyan("7)"))
 		} else {
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Start     - Block Google IPv4 now\n", pal.cyan("1)"))
@@ -48,7 +48,7 @@ func runMenu(ctx context.Context, cfg config.Config, outPath string, client *htt
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Test      - Run connectivity checks\n", pal.cyan("6)"))
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Download  - Save prefix list locally\n", pal.cyan("7)"))
 			_, _ = fmt.Fprintln(deps.Stdout, pal.dim("  --- Setup ---"))
-			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install   - Copy to user bin & add to PATH\n", pal.cyan("8)"))
+			_, _ = fmt.Fprintf(deps.Stdout, "  %s Install / Update - Copy to user bin & add to PATH\n", pal.cyan("8)"))
 			_, _ = fmt.Fprintf(deps.Stdout, "  %s Uninstall - Remove binary & PATH entry\n", pal.cyan("9)"))
 		}
 		_, _ = fmt.Fprintf(deps.Stdout, "  %s Exit\n", pal.dim("q)"))

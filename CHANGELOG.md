@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-25
+
+### Changed
+
+- Added `ipoke update` as an alias for `ipoke install` and updated the interactive menu label to `Install / Update`.
+
 ## [0.3.1] - 2026-12-25
 
 ### Changed
