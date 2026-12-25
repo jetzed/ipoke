@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-25
+
+### Changed
+
+- Interactive menu now prompts `Update now? [y/N]` and runs `update` immediately when a newer release is detected.
+
 ## [0.5.2] - 2026-12-25
 
 ### Fixed
