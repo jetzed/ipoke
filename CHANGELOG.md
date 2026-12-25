@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- Self-install and self-uninstall commands (`ipoke install`, `ipoke uninstall`) and interactive menu entries to copy/remove the binary in the standard per-user directory and manage user `PATH`.
+- Mandatory explicit rule decision on `uninstall` when active or persistent rules exist (`--remove-rules` / `--keep-rules` flags in non-interactive mode, interactive prompt in TTY/menu mode).
+
 ## [0.2.1] - 2026-12-25
 
 ### Added

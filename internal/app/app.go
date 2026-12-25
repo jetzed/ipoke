@@ -32,6 +32,7 @@ type Deps struct {
 	IsTTY      bool
 	Getenv     config.LookupFunc
 	Backend    platform.Backend
+	CmdRunner  runner.CommandRunner
 	HTTPClient *http.Client
 	Dial       diag.DialFunc
 	ExePath    func() (string, error)
@@ -67,7 +68,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 		cmd = "menu"
 	}
 
-	cfg, outPath, err := loadConfigWithFlags(rest, deps.Getenv, deps.Stderr)
+	cfg, outPath, uninstallOpts, err := loadConfigWithFlags(rest, deps.Getenv, deps.Stderr)
 	if err != nil {
 		return err
 	}
@@ -77,7 +78,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 		client = &http.Client{Timeout: cfg.HTTPTimeout}
 	}
 
-	return dispatch(ctx, cmd, cfg, outPath, client, deps)
+	return dispatch(ctx, cmd, cfg, outPath, uninstallOpts, client, deps)
 }
 
 func fillDefaultDeps(deps Deps) Deps {
@@ -97,10 +98,13 @@ func fillDefaultDeps(deps Deps) Deps {
 		deps.Getenv = os.LookupEnv
 	}
 
+	if deps.CmdRunner == nil {
+		deps.CmdRunner = runner.ExecRunner{}
+	}
+
 	if deps.Backend == nil {
-		cmdRunner := runner.ExecRunner{}
-		priv := defaultPrivilegeChecker(cmdRunner)
-		deps.Backend = platform.NewDefaultBackend(cmdRunner, priv)
+		priv := defaultPrivilegeChecker(deps.CmdRunner)
+		deps.Backend = platform.NewDefaultBackend(deps.CmdRunner, priv)
 	}
 
 	if deps.ExePath == nil {
@@ -151,10 +155,10 @@ func flagTakesValue(arg string) bool {
 		arg == "--out" || arg == "-out"
 }
 
-func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writer) (config.Config, string, error) {
+func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writer) (config.Config, string, uninstallOptions, error) {
 	cfg, err := config.Load(lookup)
 	if err != nil {
-		return config.Config{}, "", err
+		return config.Config{}, "", uninstallOptions{}, err
 	}
 
 	fs := flag.NewFlagSet("ipoke", flag.ContinueOnError)
@@ -164,9 +168,11 @@ func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writ
 	prefixesFile := fs.String("prefixes-file", cfg.PrefixesFile, "optional local IPv4 prefix list file")
 	noFetch := fs.Bool("no-fetch", cfg.NoFetch, "disable online fetch; require --prefixes-file")
 	outPath := fs.String("out", defaultDownloadPath, "output path for the download command")
+	removeRules := fs.Bool("remove-rules", false, "remove active/persistent rules during uninstall")
+	keepRules := fs.Bool("keep-rules", false, "keep active/persistent rules during uninstall")
 
 	if err := fs.Parse(args); err != nil {
-		return config.Config{}, "", fmt.Errorf("%w: %w", ErrUsage, err)
+		return config.Config{}, "", uninstallOptions{}, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	cfg.PrefixesURL = *prefixesURL
@@ -174,13 +180,16 @@ func loadConfigWithFlags(args []string, lookup config.LookupFunc, errOut io.Writ
 	cfg.NoFetch = *noFetch
 
 	if err := cfg.Validate(); err != nil {
-		return config.Config{}, "", err
+		return config.Config{}, "", uninstallOptions{}, err
 	}
 
-	return cfg, strings.TrimSpace(*outPath), nil
+	return cfg, strings.TrimSpace(*outPath), uninstallOptions{
+		removeRules: *removeRules,
+		keepRules:   *keepRules,
+	}, nil
 }
 
-func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
+func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string, uninstallOpts uninstallOptions, client *http.Client, deps Deps) error {
 	switch cmd {
 	case "start":
 		return runStart(ctx, cfg, client, deps)
@@ -196,6 +205,10 @@ func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string
 		return runTest(ctx, cfg, deps)
 	case "download":
 		return runDownload(ctx, cfg, outPath, client, deps)
+	case "install":
+		return runInstall(ctx, deps)
+	case "uninstall":
+		return runUninstall(ctx, uninstallOpts, nil, deps)
 	case "menu":
 		return runMenu(ctx, cfg, outPath, client, deps)
 	default:
@@ -363,6 +376,8 @@ Commands:
   status     Show current blocking and persistence state
   test       Test IPv6 reachability and IPv4 block enforcement
   download   Save the remote prefix list to a local file (--out)
+  install    Install ipoke to the user binary directory and PATH
+  uninstall  Remove ipoke from the user binary directory and PATH
   menu       Launch interactive console menu (default on interactive TTY)
   version    Show version metadata
   help       Show this help text
@@ -372,5 +387,7 @@ Flags:
   --prefixes-file <path>   Local IPv4 prefix file (fallback or offline mode)
   --no-fetch               Skip online download; requires --prefixes-file
   --out <path>             Output file path for download (default: google-prefixes.txt)
+  --remove-rules           Remove active/persistent rules during uninstall
+  --keep-rules             Keep active/persistent rules during uninstall
 `)
 }
