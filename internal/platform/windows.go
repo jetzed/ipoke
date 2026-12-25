@@ -61,9 +61,7 @@ func (b *WindowsBackend) Stop(ctx context.Context) error {
 		return fmt.Errorf("%w: run in an elevated PowerShell session", ErrAdminRequired)
 	}
 
-	script := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
-Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-`, WindowsRuleName)
+	script := fmt.Sprintf("$ErrorActionPreference = 'Stop'; Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Remove-NetFirewallRule\n", WindowsRuleName)
 
 	if _, err := b.runner.RunWithStdin(ctx, script, powershellBinary, "-NoProfile", "-NonInteractive", "-Command", "-"); err != nil {
 		return fmt.Errorf("remove Windows Firewall rule: %w", err)
@@ -84,19 +82,7 @@ func (b *WindowsBackend) Disable(ctx context.Context) error {
 
 // Status reports whether the IPoke outbound firewall rule is enabled and how many subnets it blocks.
 func (b *WindowsBackend) Status(ctx context.Context) (Status, error) {
-	script := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
-$rule = Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($null -ne $rule -and $rule.Enabled -eq 'True') {
-    $filter = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
-    $count = 0
-    if ($null -ne $filter -and $null -ne $filter.RemoteAddress) {
-        $count = @($filter.RemoteAddress).Count
-    }
-    Write-Output ("ACTIVE:" + $count)
-} else {
-    Write-Output "INACTIVE"
-}
-`, WindowsRuleName)
+	script := fmt.Sprintf("$ErrorActionPreference = 'Stop'; $rule = Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -ne $rule -and $rule.Enabled -eq 'True') { $filter = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue; $count = 0; if ($null -ne $filter -and $null -ne $filter.RemoteAddress) { $count = @($filter.RemoteAddress).Count }; Write-Output ('ACTIVE:' + $count) } else { Write-Output 'INACTIVE' }\n", WindowsRuleName)
 
 	res, err := b.runner.RunWithStdin(ctx, script, powershellBinary, "-NoProfile", "-NonInteractive", "-Command", "-")
 	if err != nil {
@@ -112,11 +98,8 @@ func buildWindowsStartScript(prefixes []netip.Prefix) string {
 		quoted = append(quoted, "'"+p.Masked().String()+"'")
 	}
 
-	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
-$addrs = @(%s)
-Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName '%s' -Description '%s' -Direction Outbound -Action Block -RemoteAddress $addrs | Out-Null
-`, strings.Join(quoted, ", "), WindowsRuleName, WindowsRuleName, WindowsRuleDescription)
+	return fmt.Sprintf("$ErrorActionPreference = 'Stop'; $addrs = @(%s); Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; New-NetFirewallRule -DisplayName '%s' -Description '%s' -Direction Outbound -Action Block -RemoteAddress $addrs | Out-Null\n",
+		strings.Join(quoted, ", "), WindowsRuleName, WindowsRuleName, WindowsRuleDescription)
 }
 
 func parseWindowsStatus(stdout string) Status {

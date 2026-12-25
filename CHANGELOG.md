@@ -8,6 +8,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Added
+
+- Zero-dependency ANSI color output for interactive TTY sessions (`status`,
+  `test`, `menu`, and action messages), automatically disabled when piped,
+  when `NO_COLOR` is set, or when `TERM=dumb`.
+
+### Fixed
+
+- Fixed Windows `status` (and `start`/`stop`) PowerShell scripts passed via
+  `-Command -` so multi-statement `if`/`else` blocks always execute and report
+  accurate `ACTIVE` / `INACTIVE` state instead of `UNKNOWN`.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

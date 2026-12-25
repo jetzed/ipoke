@@ -206,43 +206,50 @@ func dispatch(ctx context.Context, cmd string, cfg config.Config, outPath string
 }
 
 func runStart(ctx context.Context, cfg config.Config, client *http.Client, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	loaded, err := catalog.LoadEffective(ctx, cfg, client)
 	if err != nil {
 		return err
 	}
 
 	if loaded.Warning != "" {
-		_, _ = fmt.Fprintf(deps.Stderr, "[!] %s\n", loaded.Warning)
+		_, _ = fmt.Fprintf(deps.Stderr, "%s %s\n", pal.yellow("[!]"), loaded.Warning)
 	}
 
 	if err := deps.Backend.Start(ctx, loaded.Prefixes); err != nil {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke active on %s (%d subnets from %s).\n",
-		deps.Backend.Name(), len(loaded.Prefixes), loaded.Source)
+	_, _ = fmt.Fprintf(deps.Stdout, "%s IPoke active on %s (%d subnets from %s).\n",
+		pal.green("[+]"), pal.cyan(deps.Backend.Name()), len(loaded.Prefixes), loaded.Source)
 
 	return nil
 }
 
 func runStop(ctx context.Context, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	if err := deps.Backend.Stop(ctx); err != nil {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke stopped on %s. Standard IPv4 routing restored.\n", deps.Backend.Name())
+	_, _ = fmt.Fprintf(deps.Stdout, "%s IPoke stopped on %s. Standard IPv4 routing restored.\n",
+		pal.green("[+]"), pal.cyan(deps.Backend.Name()))
 
 	return nil
 }
 
 func runEnable(ctx context.Context, cfg config.Config, client *http.Client, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	loaded, err := catalog.LoadEffective(ctx, cfg, client)
 	if err != nil {
 		return err
 	}
 
 	if loaded.Warning != "" {
-		_, _ = fmt.Fprintf(deps.Stderr, "[!] %s\n", loaded.Warning)
+		_, _ = fmt.Fprintf(deps.Stderr, "%s %s\n", pal.yellow("[!]"), loaded.Warning)
 	}
 
 	exePath, _ := deps.ExePath()
@@ -250,54 +257,84 @@ func runEnable(ctx context.Context, cfg config.Config, client *http.Client, deps
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke enabled persistently on %s (%d subnets from %s).\n",
-		deps.Backend.Name(), len(loaded.Prefixes), loaded.Source)
+	_, _ = fmt.Fprintf(deps.Stdout, "%s IPoke enabled persistently on %s (%d subnets from %s).\n",
+		pal.green("[+]"), pal.cyan(deps.Backend.Name()), len(loaded.Prefixes), loaded.Source)
 
 	return nil
 }
 
 func runDisable(ctx context.Context, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	if err := deps.Backend.Disable(ctx); err != nil {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "[+] IPoke disabled and boot persistence removed on %s.\n", deps.Backend.Name())
+	_, _ = fmt.Fprintf(deps.Stdout, "%s IPoke disabled and boot persistence removed on %s.\n",
+		pal.green("[+]"), pal.cyan(deps.Backend.Name()))
 
 	return nil
 }
 
 func runStatus(ctx context.Context, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	st, err := deps.Backend.Status(ctx)
 	if err != nil {
 		return err
 	}
 
-	state := "INACTIVE"
+	state := pal.yellow("○ INACTIVE")
 	if st.Active {
-		state = fmt.Sprintf("ACTIVE (%d subnets blocked)", st.ActiveCount)
+		state = pal.green(fmt.Sprintf("● ACTIVE (%d subnets blocked)", st.ActiveCount))
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "IPoke Status (%s)\n", st.Platform)
+	var persistence string
+	switch {
+	case st.Persistent:
+		persistence = pal.green(st.PersistenceDetail)
+	case st.PersistenceDetail == "UNKNOWN":
+		persistence = pal.red(st.PersistenceDetail)
+	default:
+		persistence = pal.dim(st.PersistenceDetail)
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "%s (%s)\n", pal.bold("IPoke Status"), pal.cyan(st.Platform))
 	_, _ = fmt.Fprintf(deps.Stdout, "  Blocking   : %s\n", state)
-	_, _ = fmt.Fprintf(deps.Stdout, "  Persistence: %s\n", st.PersistenceDetail)
+	_, _ = fmt.Fprintf(deps.Stdout, "  Persistence: %s\n", persistence)
 
 	return nil
 }
 
 func runTest(ctx context.Context, cfg config.Config, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	ruleActive := false
 	if st, err := deps.Backend.Status(ctx); err == nil {
 		ruleActive = st.Active
 	}
 
 	res := diag.Run(ctx, deps.Dial, cfg.DiagTimeout, "", "", ruleActive)
-	_, _ = fmt.Fprintf(deps.Stdout, "IPv6 Reachability : %s\n", res.IPv6Detail)
-	_, _ = fmt.Fprintf(deps.Stdout, "IPv4 Enforcement  : %s\n", res.IPv4Detail)
+
+	ipv6Text := pal.red(res.IPv6Detail)
+	if res.IPv6OK {
+		ipv6Text = pal.green(res.IPv6Detail)
+	}
+
+	ipv4Text := pal.yellow(res.IPv4Detail)
+	if res.IPv4State == "BLOCKED" {
+		ipv4Text = pal.green(res.IPv4Detail)
+	}
+
+	_, _ = fmt.Fprintf(deps.Stdout, "IPv6 Reachability : %s\n", ipv6Text)
+	_, _ = fmt.Fprintf(deps.Stdout, "IPv4 Enforcement  : %s\n", ipv4Text)
 
 	return nil
 }
 
 func runDownload(ctx context.Context, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
+
 	if outPath == "" {
 		outPath = defaultDownloadPath
 	}
@@ -307,7 +344,7 @@ func runDownload(ctx context.Context, cfg config.Config, outPath string, client 
 		return err
 	}
 
-	_, _ = fmt.Fprintf(deps.Stdout, "[+] Downloaded %d prefixes to %s.\n", len(prefixes), outPath)
+	_, _ = fmt.Fprintf(deps.Stdout, "%s Downloaded %d prefixes to %s.\n", pal.green("[+]"), len(prefixes), outPath)
 
 	return nil
 }
