@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jetzed/ipoke/internal/config"
@@ -110,6 +112,16 @@ func printMenuItems(w io.Writer, isWindows bool, maxChoice string, pal palette) 
 	_, _ = fmt.Fprint(w, pal.bold(fmt.Sprintf("Select [1-%s/q]: ", maxChoice)))
 }
 
+func runInstallOrUpdate(ctx context.Context, client *http.Client, deps Deps) error {
+	if dir, err := installDir(deps.Getenv); err == nil {
+		if _, statErr := os.Stat(filepath.Join(dir, binaryName())); statErr == nil {
+			return runUpdate(ctx, client, deps)
+		}
+	}
+
+	return runInstall(ctx, deps)
+}
+
 func handleMenuChoice(ctx context.Context, choice string, isWindows bool, maxChoice string, cfg config.Config, outPath string, client *http.Client, scanner *bufio.Scanner, deps Deps) error {
 	if isWindows {
 		switch choice {
@@ -138,7 +150,7 @@ func handleMenuChoice(ctx context.Context, choice string, isWindows bool, maxCho
 	case "7":
 		return runDownload(ctx, cfg, outPath, client, deps)
 	case "8":
-		return runInstall(ctx, deps)
+		return runInstallOrUpdate(ctx, client, deps)
 	case "9":
 		return runUninstall(ctx, uninstallOptions{}, scanner, deps)
 	default:
