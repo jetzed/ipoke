@@ -8,6 +8,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- Automatic cleanup of leftover `ipoke.exe.old` files on Windows startup.
+- Non-blocking update availability banner in the interactive menu.
+- Expanded `ipoke test` diagnostics (alias: `doctor`) checking prefix feed HTTPS reachability and install/PATH status.
+- GitHub Release notes extracted directly from the matching `CHANGELOG.md` section in CI.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

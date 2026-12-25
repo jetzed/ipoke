@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jetzed/ipoke/internal/version"
 )
@@ -24,7 +25,43 @@ const (
 	defaultLatestReleaseURL = "https://github.com/jetzed/ipoke/releases/latest"
 	releaseDownloadBaseURL  = "https://github.com/jetzed/ipoke/releases/download"
 	maxArchiveBytes         = 100 * 1024 * 1024
+	updateCheckTimeout      = 3 * time.Second
 )
+
+func cleanupOldBinary(exePath func() (string, error)) {
+	if runtime.GOOS != "windows" || exePath == nil {
+		return
+	}
+
+	exe, err := exePath()
+	if err != nil {
+		return
+	}
+
+	_ = os.Remove(exe + ".old")
+}
+
+func startUpdateCheck(ctx context.Context, client *http.Client) <-chan string {
+	ch := make(chan string, 1)
+
+	go func() {
+		defer close(ch)
+
+		checkCtx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
+		defer cancel()
+
+		tag, err := fetchLatestTag(checkCtx, client, defaultLatestReleaseURL)
+		if err != nil {
+			return
+		}
+
+		if cmp, err := compareSemver(version.Version, tag); err == nil && cmp < 0 {
+			ch <- tag
+		}
+	}()
+
+	return ch
+}
 
 type updateConfig struct {
 	releaseURL      string
