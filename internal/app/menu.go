@@ -12,24 +12,25 @@ import (
 )
 
 func runMenu(ctx context.Context, cfg config.Config, outPath string, client *http.Client, deps Deps) error {
+	pal := newPalette(deps.IsTTY, deps.Getenv)
 	scanner := bufio.NewScanner(deps.Stdin)
 
 	for {
-		_, _ = fmt.Fprintf(deps.Stdout, "\n=== IPoke v%s (%s) ===\n", version.Version, deps.Backend.Name())
+		_, _ = fmt.Fprintf(deps.Stdout, "\n%s\n", pal.bold(pal.cyan(fmt.Sprintf("=== IPoke v%s (%s) ===", version.Version, deps.Backend.Name()))))
 		if err := runStatus(ctx, deps); err != nil {
-			_, _ = fmt.Fprintf(deps.Stderr, "[!] Could not read status: %v\n", err)
+			_, _ = fmt.Fprintf(deps.Stderr, "%s Could not read status: %v\n", pal.red("[!]"), err)
 		}
 
-		_, _ = fmt.Fprintln(deps.Stdout, "-----------------------------------------")
-		_, _ = fmt.Fprintln(deps.Stdout, "1) Start   - Block Google IPv4 now")
-		_, _ = fmt.Fprintln(deps.Stdout, "2) Stop    - Restore Google IPv4 now")
-		_, _ = fmt.Fprintln(deps.Stdout, "3) Enable  - Persist across reboots")
-		_, _ = fmt.Fprintln(deps.Stdout, "4) Disable - Remove persistence & unblock")
-		_, _ = fmt.Fprintln(deps.Stdout, "5) Status  - Refresh status")
-		_, _ = fmt.Fprintln(deps.Stdout, "6) Test     - Run connectivity checks")
-		_, _ = fmt.Fprintln(deps.Stdout, "7) Download - Save prefix list locally")
-		_, _ = fmt.Fprintln(deps.Stdout, "q) Exit")
-		_, _ = fmt.Fprint(deps.Stdout, "Select [1-7/q]: ")
+		_, _ = fmt.Fprintln(deps.Stdout, pal.dim("-----------------------------------------"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Start    - Block Google IPv4 now\n", pal.cyan("1)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Stop     - Restore Google IPv4 now\n", pal.cyan("2)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Enable   - Persist across reboots\n", pal.cyan("3)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Disable  - Remove persistence & unblock\n", pal.cyan("4)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Status   - Refresh status\n", pal.cyan("5)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Test     - Run connectivity checks\n", pal.cyan("6)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Download - Save prefix list locally\n", pal.cyan("7)"))
+		_, _ = fmt.Fprintf(deps.Stdout, "%s Exit\n", pal.dim("q)"))
+		_, _ = fmt.Fprint(deps.Stdout, pal.bold("Select [1-7/q]: "))
 
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
