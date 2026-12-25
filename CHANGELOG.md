@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-25
+
+### Fixed
+
+- Interactive menu `Install / Update` option now runs `update` when `ipoke` is already installed, instead of always running `install`.
+
 ## [0.5.1] - 2026-12-25
 
 ### Fixed

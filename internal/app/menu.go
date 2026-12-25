@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jetzed/ipoke/internal/config"
@@ -138,6 +140,12 @@ func handleMenuChoice(ctx context.Context, choice string, isWindows bool, maxCho
 	case "7":
 		return runDownload(ctx, cfg, outPath, client, deps)
 	case "8":
+		if dir, err := installDir(deps.Getenv); err == nil {
+			if _, statErr := os.Stat(filepath.Join(dir, binaryName())); statErr == nil {
+				return runUpdate(ctx, client, deps)
+			}
+		}
+
 		return runInstall(ctx, deps)
 	case "9":
 		return runUninstall(ctx, uninstallOptions{}, scanner, deps)
