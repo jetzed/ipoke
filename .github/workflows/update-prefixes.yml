@@ -1,0 +1,103 @@
+name: Update Google IPv4 Prefixes
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-prefixes
+  cancel-in-progress: false
+
+jobs:
+  update-prefixes:
+    name: Regenerate Catalog and Open Auto-Merge PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify GitHub App configuration
+        env:
+          CLIENT_ID: ${{ vars.IPOKE_APP_CLIENT_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::Missing repository variable IPOKE_APP_CLIENT_ID (and secret IPOKE_APP_PRIVATE_KEY). See docs/runbook.md."
+            exit 1
+          fi
+
+      - name: Generate short-lived GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.IPOKE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.IPOKE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Regenerate data/google-prefixes.txt if changed
+        id: update
+        run: go run ./scripts/update-prefixes --github-output "$GITHUB_OUTPUT"
+
+      - name: Commit via GitHub API, open PR, and enable auto-merge
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ADDED: ${{ steps.update.outputs.added }}
+          REMOVED: ${{ steps.update.outputs.removed }}
+          TOTAL: ${{ steps.update.outputs.total }}
+        run: |
+          set -euo pipefail
+          branch="automation/regenerate-prefixes"
+          msg="chore(prefixes): regenerate data/google-prefixes.txt (+${ADDED}/-${REMOVED}, ${TOTAL} total)"
+          main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha')"
+
+          if gh api "repos/${REPO}/git/ref/heads/${branch}" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/${REPO}/git/refs/heads/${branch}" \
+              -f sha="$main_sha" -F force=true >/dev/null
+          else
+            gh api --method POST "repos/${REPO}/git/refs" \
+              -f ref="refs/heads/${branch}" -f sha="$main_sha" >/dev/null
+          fi
+
+          content_b64="$(base64 -w 0 data/google-prefixes.txt)"
+          existing_sha="$(gh api "repos/${REPO}/contents/data/google-prefixes.txt?ref=${branch}" --jq '.sha' 2>/dev/null || true)"
+
+          if [ -n "$existing_sha" ]; then
+            gh api --method PUT "repos/${REPO}/contents/data/google-prefixes.txt" \
+              -f message="$msg" \
+              -f content="$content_b64" \
+              -f branch="$branch" \
+              -f sha="$existing_sha" >/dev/null
+          else
+            gh api --method PUT "repos/${REPO}/contents/data/google-prefixes.txt" \
+              -f message="$msg" \
+              -f content="$content_b64" \
+              -f branch="$branch" >/dev/null
+          fi
+
+          open_pr="$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$open_pr" ]; then
+            gh pr create \
+              --repo "$REPO" \
+              --base main \
+              --head "$branch" \
+              --title "$msg" \
+              --body "Regenerated \`data/google-prefixes.txt\` from upstream catalogs (+${ADDED}/-${REMOVED} subnets, ${TOTAL} total). Data updates are decoupled from CLI binary releases and do not bump \`VERSION\` or modify \`CHANGELOG.md\`."
+          fi
+
+          gh pr merge "$branch" --repo "$REPO" --auto --squash

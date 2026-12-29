@@ -1,0 +1,3 @@
+# CLAUDE.md
+
+Follow all repository instructions in [AGENTS.md](AGENTS.md).

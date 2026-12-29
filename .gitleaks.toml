@@ -1,0 +1,4 @@
+title = "IPoke secret scanning configuration"
+
+[extend]
+useDefault = true

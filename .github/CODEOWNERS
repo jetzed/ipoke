@@ -1,0 +1,13 @@
+# Control-plane ownership for IPoke.
+# Default fallback is omitted so community PRs only route automatically on critical governance paths.
+/.github/ @jetzed/maintainers
+/AGENTS.md @jetzed/maintainers
+/CLAUDE.md @jetzed/maintainers
+/docs/adr/ @jetzed/maintainers
+/.golangci.yml @jetzed/maintainers
+/.goreleaser.yaml @jetzed/maintainers
+/.gitleaks.toml @jetzed/maintainers
+/.zizmor.yml @jetzed/maintainers
+/.githooks/ @jetzed/maintainers
+/scripts/check/ @jetzed/maintainers
+/scripts/update-prefixes/ @jetzed/maintainers
